@@ -2,11 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NetworkHealthView } from "../components/views/NetworkHealthView";
 import { useSessionStore } from "../stores/sessionStore";
+import { useToastStore } from "../stores/toastStore";
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   writeText: vi.fn(),
   incidents: [] as Array<Record<string, unknown>>,
+  monitorDefinitions: [] as Array<Record<string, unknown>>,
   translate: (key: string, values?: { count?: number; name?: string }) =>
     values?.count !== undefined
       ? `${key}:${values.count}`
@@ -36,6 +38,7 @@ const monitor = {
   intervalSeconds: 300,
   retentionHours: 168,
   enabled: true,
+  executionStatus: "idle",
   latestStatus: "healthy",
   latestObservedAt: "2026-04-01T10:00:00Z",
   openIncidentCount: 0,
@@ -57,10 +60,12 @@ describe("NetworkHealthView", () => {
     useSessionStore.setState({ sessions: [] });
     mocks.writeText.mockReset().mockResolvedValue(undefined);
     mocks.incidents = [];
+    mocks.monitorDefinitions = [monitor];
+    useToastStore.setState({ toasts: [] });
     mocks.invoke.mockReset().mockImplementation((command: string) => {
       switch (command) {
         case "get_monitor_definitions":
-          return Promise.resolve([monitor]);
+          return Promise.resolve(mocks.monitorDefinitions);
         case "get_monitor_incidents":
           return Promise.resolve(mocks.incidents);
         case "get_monitor_maintenance":
@@ -76,7 +81,8 @@ describe("NetworkHealthView", () => {
             rawOutput: "Relevant recent logs:\nEthernet15 link status changed",
           });
         case "run_monitor_now":
-          return Promise.resolve(monitor);
+          mocks.monitorDefinitions = [{ ...monitor, executionStatus: "queued" }];
+          return Promise.resolve(mocks.monitorDefinitions[0]);
         case "set_monitor_interval":
           return Promise.resolve({ ...monitor, intervalSeconds: 30 });
         case "create_monitor_definition":
@@ -129,9 +135,8 @@ describe("NetworkHealthView", () => {
         ([command]) => command === "get_monitor_definitions",
       ),
     ).toHaveLength(definitionRefreshesBeforeRun);
-    await waitFor(() =>
-      expect(screen.getByTitle("monitoring.runNow")).not.toBeDisabled(),
-    );
+    expect(await screen.findByText("monitoring.execution.queued")).toBeInTheDocument();
+    expect(screen.getByTitle("monitoring.runNow")).toBeDisabled();
 
     fireEvent.click(screen.getByText("monitoring.tabs.baselines"));
     expect(screen.getByText("monitoring.baselineHelp")).toBeInTheDocument();
@@ -154,6 +159,39 @@ describe("NetworkHealthView", () => {
       const after = mocks.invoke.mock.calls.filter(([command]) => command === "get_monitor_samples").length;
       expect(after).toBeGreaterThan(before);
       expect(mocks.invoke).not.toHaveBeenCalledWith("run_monitor_now", expect.anything());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports the persisted outcome of a queued manual run", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<NetworkHealthView />);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      fireEvent.click(screen.getByTitle("monitoring.runNow"));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByTitle("monitoring.runNow")).toBeDisabled();
+
+      mocks.monitorDefinitions = [{
+        ...monitor,
+        executionStatus: "idle",
+        latestStatus: "failed",
+        latestObservedAt: "2026-04-01T10:01:00Z",
+      }];
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+
+      expect(screen.getByTitle("monitoring.runNow")).not.toBeDisabled();
+      expect(useToastStore.getState().toasts).toEqual(expect.arrayContaining([
+        expect.objectContaining({ type: "error", message: "monitoring.runCompleted" }),
+      ]));
     } finally {
       vi.useRealTimers();
     }

@@ -345,7 +345,10 @@
     "closeOthers": "Close Others",
     "closeAll": "Close All",
     "pin": "Pin Tab",
-    "unpin": "Unpin Tab"
+    "unpin": "Unpin Tab",
+    "selectSession": "Select an open session",
+    "closePane": "Close pane",
+    "noAvailableSessions": "All open sessions are already arranged in this layout."
   },
   "terminalLogging": {
     "start": "Start terminal logging",
@@ -463,6 +466,9 @@
     "exitCode": "Exit code",
     "truncated": "Output was truncated at the safety limit",
     "rawOutput": "Raw output",
+    "copyRawOutput": "Copy raw output",
+    "rawOutputCopied": "Raw output copied",
+    "rawOutputCopyFailed": "Failed to copy raw output: {{error}}",
     "risk": {
       "read_only": "Read-only",
       "potentially_modifying": "Potentially modifying",
@@ -474,6 +480,19 @@
       "failed": "Failed",
       "cancelled": "Cancelled"
     }
+  },
+  "vaultCommand": {
+    "title": "Secure vault command",
+    "close": "Close secure vault command",
+    "template": "Command template",
+    "review": "Review references",
+    "inspecting": "Reviewing...",
+    "referenceCount": "{{count}} vault reference(s)",
+    "remoteExposureWarning": "I understand that password values may be visible in remote process arguments while this command runs. SessionDock does not add the expanded command to terminal history and redacts matching output on a best-effort basis.",
+    "execute": "Execute securely",
+    "executing": "Executing...",
+    "completed": "Secure command completed",
+    "failed": "Secure command failed with status {{status}}"
   },
   "deviceInfo": {
     "title": "Device Info",
@@ -621,6 +640,11 @@
     "reason": "Maintenance reason",
     "noMaintenance": "No maintenance windows.",
     "runQueued": "Monitor check queued",
+    "runCompleted": "Monitor check completed with status: {{status}}",
+    "execution": {
+      "queued": "Queued",
+      "running": "Running"
+    },
     "runFailed": "Monitor run failed",
     "loadFailed": "Failed to load network health",
     "updateFailed": "Failed to update monitoring",

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { CircleStop, ListChecks, Play, ShieldAlert, X } from "lucide-react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { CircleStop, Copy, ListChecks, Play, ShieldAlert, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { nativeInvoke } from "../../api/native";
 import { useAppStore } from "../../stores/appStore";
+import { useToastStore } from "../../stores/toastStore";
 
 interface MultiExecPanelProps {
   tabId: string;
@@ -43,7 +45,7 @@ export function MultiExecPanel({ tabId, onClose }: MultiExecPanelProps) {
   const targets = useMemo<MultiExecTarget[]>(() => tabs
     .filter((tab) => tab.protocol === "ssh" && tab.status === "connected")
     .map((tab) => ({
-      tabId: tab.activePaneId ?? tab.id,
+      tabId: tab.id,
       name: tab.sessionName,
       host: tab.host,
     })), [tabs]);
@@ -233,6 +235,18 @@ export function MultiExecPanel({ tabId, onClose }: MultiExecPanelProps) {
 
 function TargetResult({ target, result }: { target: MultiExecTarget; result: MultiExecEvent }) {
   const { t } = useTranslation();
+  const addToast = useToastStore((state) => state.addToast);
+  const output = [result.stdout, result.stderr].filter(Boolean).join(result.stdout && result.stderr ? "\n" : "");
+
+  const copyRawOutput = async () => {
+    try {
+      await writeText(output);
+      addToast("success", t("multiExec.rawOutputCopied"), 2500);
+    } catch (copyError) {
+      addToast("error", t("multiExec.rawOutputCopyFailed", { error: String(copyError) }));
+    }
+  };
+
   return (
     <article className="px-3 py-2 border-b border-dock-border/60">
       <div className="flex items-center gap-2">
@@ -246,8 +260,14 @@ function TargetResult({ target, result }: { target: MultiExecTarget; result: Mul
       {(result.stdout || result.stderr) && (
         <details open className="mt-2">
           <summary className="cursor-pointer text-[9px] font-medium text-dock-text-muted">{t("multiExec.rawOutput")}</summary>
-          {result.stdout && <pre className="mt-1 max-h-40 overflow-auto rounded bg-dock-bg p-2 font-mono text-[10px] leading-4 text-dock-text whitespace-pre-wrap break-words" dir="ltr">{result.stdout}</pre>}
-          {result.stderr && <pre className="mt-1 max-h-32 overflow-auto rounded bg-red-500/5 p-2 font-mono text-[10px] leading-4 text-red-300 whitespace-pre-wrap break-words" dir="ltr">{result.stderr}</pre>}
+          <div className="flex justify-end">
+            <button type="button" onClick={() => void copyRawOutput()} className="inline-flex h-6 items-center gap-1 px-1.5 text-[9px] text-dock-text-muted hover:bg-dock-surface-hover hover:text-dock-text" title={t("multiExec.copyRawOutput")} aria-label={t("multiExec.copyRawOutput")}>
+              <Copy size={11} />
+              <span>{t("multiExec.copyRawOutput")}</span>
+            </button>
+          </div>
+          {result.stdout && <pre className="select-text max-h-40 overflow-auto rounded bg-dock-bg p-2 font-mono text-[10px] leading-4 text-dock-text whitespace-pre-wrap break-words" dir="ltr">{result.stdout}</pre>}
+          {result.stderr && <pre className="select-text mt-1 max-h-32 overflow-auto rounded bg-red-500/5 p-2 font-mono text-[10px] leading-4 text-red-300 whitespace-pre-wrap break-words" dir="ltr">{result.stderr}</pre>}
         </details>
       )}
     </article>

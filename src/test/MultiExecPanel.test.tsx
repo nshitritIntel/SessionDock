@@ -7,10 +7,16 @@ const mocks = vi.hoisted(() => ({
   listen: vi.fn(),
   eventHandler: undefined as ((event: { payload: Record<string, unknown> }) => void) | undefined,
   tabs: [] as Array<Record<string, unknown>>,
+  writeText: vi.fn(),
+  addToast: vi.fn(),
 }));
 
 vi.mock("../api/native", () => ({ nativeInvoke: mocks.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
+vi.mock("@tauri-apps/plugin-clipboard-manager", () => ({ writeText: mocks.writeText }));
+vi.mock("../stores/toastStore", () => ({
+  useToastStore: (selector: (state: { addToast: typeof mocks.addToast }) => unknown) => selector({ addToast: mocks.addToast }),
+}));
 vi.mock("../stores/appStore", () => ({
   useAppStore: (selector: (state: { tabs: Array<Record<string, unknown>> }) => unknown) => selector({ tabs: mocks.tabs }),
 }));
@@ -34,6 +40,8 @@ describe("MultiExecPanel", () => {
   beforeEach(() => {
     mocks.invoke.mockReset();
     mocks.listen.mockReset();
+    mocks.writeText.mockReset().mockResolvedValue(undefined);
+    mocks.addToast.mockReset();
     mocks.eventHandler = undefined;
     mocks.listen.mockImplementation(async (_event: string, handler: typeof mocks.eventHandler) => {
       mocks.eventHandler = handler;
@@ -118,6 +126,32 @@ describe("MultiExecPanel", () => {
     expect(await screen.findByText("Arista vEOS 4.32.0F")).toBeInTheDocument();
     expect(screen.getByText("multiExec.status.completed")).toBeInTheDocument();
     expect(screen.getByText(/multiExec.exitCode/)).toBeInTheDocument();
+  });
+
+  it("copies exact per-target raw output and reports clipboard failures", async () => {
+    render(<MultiExecPanel tabId="pane-owner" onClose={vi.fn()} />);
+    act(() => {
+      mocks.eventHandler?.({
+        payload: {
+          batchId: "batch-output",
+          targetTabId: "pane-owner",
+          command: "show version",
+          risk: "read_only",
+          status: "completed",
+          stdout: "line 1\n  line 2",
+          stderr: "warning",
+          truncated: false,
+        },
+      });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "multiExec.copyRawOutput" }));
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith("line 1\n  line 2\nwarning"));
+    expect(mocks.addToast).toHaveBeenCalledWith("success", "multiExec.rawOutputCopied", 2500);
+
+    mocks.writeText.mockRejectedValueOnce(new Error("permission denied"));
+    fireEvent.click(screen.getByRole("button", { name: "multiExec.copyRawOutput" }));
+    await waitFor(() => expect(mocks.addToast).toHaveBeenCalledWith("error", "multiExec.rawOutputCopyFailed"));
   });
 
   it("cancels a running batch by its backend-issued ID", async () => {

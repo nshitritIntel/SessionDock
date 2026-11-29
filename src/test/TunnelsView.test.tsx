@@ -61,8 +61,8 @@ describe("TunnelsView", () => {
 
     expect(useAppStore.getState()).toMatchObject({ activeTabId: "tab-1", currentView: "terminal" });
     expect(useAppStore.getState().tabs[0]).toMatchObject({
-      activePaneId: "pane-1",
-      toolPaneId: "pane-1",
+      activePaneId: "tab-1",
+      toolPaneId: "tab-1",
       toolPanel: "tunnels",
     });
   });

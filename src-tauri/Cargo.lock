@@ -4032,7 +4032,7 @@ dependencies = [
 
 [[package]]
 name = "sessiondock"
-version = "2.0.9"
+version = "2.0.10"
 dependencies = [
  "anyhow",
  "chrono",
@@ -4062,6 +4062,7 @@ dependencies = [
  "uuid",
  "winapi",
  "winreg",
+ "zeroize",
 ]
 
 [[package]]

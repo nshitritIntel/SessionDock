@@ -42,39 +42,38 @@ describe("ActiveConnectionsView", () => {
     });
   });
 
-  it("lists each split pane and focuses the selected connection", () => {
+  it("lists each underlying connection once and focuses it", () => {
     render(<ActiveConnectionsView />);
 
-    expect(screen.getAllByText("Core switch")).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button", { name: "activeConnections.focus" })[1]);
+    expect(screen.getAllByText("Core switch")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "activeConnections.focus" }));
 
     expect(useAppStore.getState()).toMatchObject({
       activeTabId: "tab-1",
       currentView: "terminal",
     });
-    expect(useAppStore.getState().tabs[0].activePaneId).toBe("pane-2");
+    expect(useAppStore.getState().tabs[0].activePaneId).toBe("tab-1");
   });
 
   it("routes disconnect through the owning terminal pane", () => {
     render(<ActiveConnectionsView />);
-    fireEvent.click(screen.getAllByRole("button", { name: "session.disconnect" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "session.disconnect" }));
 
     expect(mocks.invoke).not.toHaveBeenCalled();
     expect(useAppStore.getState().tabs[0]).toMatchObject({
-      disconnectPaneId: "pane-2",
+      disconnectPaneId: "tab-1",
       disconnectToken: 1,
     });
   });
 
-  it("closes the backend before removing a split pane", async () => {
+  it("closes the backend before removing the terminal session", async () => {
     render(<ActiveConnectionsView />);
-    fireEvent.click(screen.getAllByRole("button", { name: "activeConnections.close" })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "activeConnections.close" }));
 
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("close_terminal", {
-      tabId: "pane-1",
+      tabId: "tab-1",
       protocol: "ssh",
     }));
-    expect(useAppStore.getState().tabs).toHaveLength(1);
-    expect(useAppStore.getState().tabs[0].paneLayout).toEqual({ type: "pane", id: "pane-2" });
+    expect(useAppStore.getState().tabs).toHaveLength(0);
   });
 });
