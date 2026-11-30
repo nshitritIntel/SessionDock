@@ -207,9 +207,9 @@ export interface MonitorSample {
     downCount?: number;
     errorCount?: number;
     logCount?: number;
-    cpuPercent?: number;
-    memoryPercent?: number;
-    uptimeSeconds?: number;
+    cpuPercent?: number | null;
+    memoryPercent?: number | null;
+    uptimeSeconds?: number | null;
     environmentStatus?: "healthy" | "warning" | "critical" | "unknown";
     sensorCount?: number;
     rebootDetected?: boolean;
@@ -231,11 +231,11 @@ export interface MonitorSampleDetail {
   }>;
   device?: {
     reachabilityStatus: string;
-    cpuPercent?: number;
-    memoryPercent?: number;
-    memoryUsedBytes?: number;
-    memoryAvailableBytes?: number;
-    uptimeSeconds?: number;
+    cpuPercent?: number | null;
+    memoryPercent?: number | null;
+    memoryUsedBytes?: number | null;
+    memoryAvailableBytes?: number | null;
+    uptimeSeconds?: number | null;
     environmentStatus: "healthy" | "warning" | "critical" | "unknown";
     rebootDetected: boolean;
     unavailableMetrics: string[];

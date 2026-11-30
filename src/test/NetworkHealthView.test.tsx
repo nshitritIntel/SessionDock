@@ -288,4 +288,61 @@ describe("NetworkHealthView", () => {
       }),
     }));
   });
+
+  it("renders unavailable device metrics persisted as null", async () => {
+    const deviceMonitor = {
+      ...monitor,
+      monitorKind: "device",
+      interfaceName: undefined,
+      displayName: "Core health",
+    };
+    const deviceSample = {
+      ...sample,
+      summary: {
+        cpuPercent: null,
+        memoryPercent: null,
+        uptimeSeconds: null,
+        unavailableMetrics: ["cpu", "memory", "uptime"],
+      },
+    };
+    mocks.monitorDefinitions = [deviceMonitor];
+    mocks.invoke.mockImplementation((command: string) => {
+      switch (command) {
+        case "get_monitor_definitions":
+          return Promise.resolve(mocks.monitorDefinitions);
+        case "get_monitor_incidents":
+        case "get_monitor_maintenance":
+        case "get_monitor_baselines":
+          return Promise.resolve([]);
+        case "get_monitor_samples":
+          return Promise.resolve([deviceSample]);
+        case "get_monitor_sample_detail":
+          return Promise.resolve({
+            sample: deviceSample,
+            interfaces: [],
+            device: {
+              reachabilityStatus: "reachable",
+              cpuPercent: null,
+              memoryPercent: null,
+              uptimeSeconds: null,
+              environmentStatus: "unknown",
+              rebootDetected: false,
+              unavailableMetrics: ["cpu", "memory", "uptime"],
+              sensors: [],
+            },
+          });
+        default:
+          return Promise.resolve(undefined);
+      }
+    });
+
+    render(<NetworkHealthView />);
+
+    expect(await screen.findByText("Core health")).toBeInTheDocument();
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith(
+      "get_monitor_sample_detail",
+      { sampleId: deviceSample.id },
+    ));
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
+  });
 });

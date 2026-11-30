@@ -3,6 +3,11 @@
     "name": "SessionDock",
     "tagline": "Terminal Session Manager"
   },
+  "viewError": {
+    "title": "This workspace view could not be displayed",
+    "message": "Your connections and saved data are unchanged. Return home and try opening the view again.",
+    "returnHome": "Return home"
+  },
   "vnc": {
     "enableInput": "Enable remote input",
     "viewOnly": "View only",

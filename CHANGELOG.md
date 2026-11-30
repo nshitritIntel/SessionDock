@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-11-30
+
+### Fixed
+
+- Prevent entire-device Network Health samples with unavailable CPU, memory, or uptime metrics from crashing the React view and leaving an empty application window
+- Keep the workspace shell available when an individual view fails to render and provide a localized action to return home without changing saved data or active connections
+
 ## [2.1.0] - 2026-11-30
 
 ### Added
