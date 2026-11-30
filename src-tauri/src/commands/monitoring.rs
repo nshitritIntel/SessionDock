@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::AtomicBool;
@@ -43,6 +43,7 @@ pub struct MonitorDefinition {
     interval_seconds: u32,
     retention_hours: u32,
     enabled: bool,
+    execution_status: String,
     latest_status: Option<String>,
     latest_observed_at: Option<String>,
     open_incident_count: u32,
@@ -130,6 +131,17 @@ fn monitor_by_id(conn: &Connection, id: &str) -> Result<MonitorDefinition, AppEr
     conn.query_row(
         "SELECT m.id, m.session_id, s.name, s.host, m.provider_id, m.monitor_kind,
             m.interface_name, m.display_name, m.interval_seconds, m.retention_hours, m.enabled,
+                CASE
+                    WHEN EXISTS (
+                        SELECT 1 FROM monitor_run_leases lease
+                        WHERE lease.monitor_id = m.id
+                          AND julianday(lease.started_at) > julianday('now', '-5 minutes')
+                    ) THEN 'running'
+                    WHEN EXISTS (
+                        SELECT 1 FROM monitor_run_requests request WHERE request.monitor_id = m.id
+                    ) THEN 'queued'
+                    ELSE 'idle'
+                END,
                 latest.status, latest.observed_at,
                 (SELECT COUNT(*) FROM monitor_incidents i WHERE i.monitor_id = m.id AND i.state != 'resolved'),
                 m.created_at, m.updated_at
@@ -153,11 +165,12 @@ fn monitor_by_id(conn: &Connection, id: &str) -> Result<MonitorDefinition, AppEr
                 interval_seconds: row.get(8)?,
                 retention_hours: row.get(9)?,
                 enabled: row.get::<_, i64>(10)? != 0,
-                latest_status: row.get(11)?,
-                latest_observed_at: row.get(12)?,
-                open_incident_count: row.get(13)?,
-                created_at: row.get(14)?,
-                updated_at: row.get(15)?,
+                execution_status: row.get(11)?,
+                latest_status: row.get(12)?,
+                latest_observed_at: row.get(13)?,
+                open_incident_count: row.get(14)?,
+                created_at: row.get(15)?,
+                updated_at: row.get(16)?,
             })
         },
     )
@@ -692,32 +705,58 @@ pub(crate) async fn run_monitor_by_id(
         .map_err(|_| AppError::Validation("Invalid monitor identifier".into()))?;
     let config = load_monitor_run_config(&db.conn(), id)?;
     let _lease = acquire_monitor_run_lease(db, &config)?;
-    {
+    let request_token = {
         let mut conn = db.conn();
-        mark_monitor_run_started(&mut conn, id)?;
-    }
+        mark_monitor_run_started(&mut conn, id)?
+    };
     let started = Instant::now();
     let result = execute_monitor(db, &config, started).await;
-    if let Err(error) = &result {
-        if let Err(persist_error) = persist_failed_sample(&db.conn(), &config, started, error) {
-            log::error!("Could not persist failed monitor sample: {persist_error}");
+    match result {
+        Ok(()) => {
+            complete_monitor_run(&db.conn(), id, request_token.as_deref())?;
+            monitor_by_id(&db.conn(), id)
+        }
+        Err(error) => {
+            let conn = db.conn();
+            match persist_failed_sample(&conn, &config, started, &error) {
+                Ok(()) => complete_monitor_run(&conn, id, request_token.as_deref())?,
+                Err(persist_error) => {
+                    log::error!("Could not persist failed monitor sample: {persist_error}");
+                }
+            }
+            Err(error)
         }
     }
-    result?;
-    monitor_by_id(&db.conn(), id)
 }
 
-fn mark_monitor_run_started(conn: &mut Connection, id: &str) -> Result<(), AppError> {
+fn mark_monitor_run_started(conn: &mut Connection, id: &str) -> Result<Option<String>, AppError> {
     let transaction = conn.transaction()?;
+    let request_token = transaction
+        .query_row(
+            "SELECT requested_at FROM monitor_run_requests WHERE monitor_id = ?1",
+            params![id],
+            |row| row.get(0),
+        )
+        .optional()?;
     transaction.execute(
         "UPDATE monitor_definitions SET last_started_at = ?1 WHERE id = ?2",
         params![chrono::Utc::now().to_rfc3339(), id],
     )?;
-    transaction.execute(
-        "DELETE FROM monitor_run_requests WHERE monitor_id = ?1",
-        params![id],
-    )?;
     transaction.commit()?;
+    Ok(request_token)
+}
+
+fn complete_monitor_run(
+    conn: &Connection,
+    id: &str,
+    request_token: Option<&str>,
+) -> Result<(), AppError> {
+    if let Some(request_token) = request_token {
+        conn.execute(
+            "DELETE FROM monitor_run_requests WHERE monitor_id = ?1 AND requested_at = ?2",
+            params![id, request_token],
+        )?;
+    }
     Ok(())
 }
 
@@ -730,13 +769,27 @@ fn queue_monitor_run(conn: &Connection, id: &str) -> Result<MonitorDefinition, A
             "Enable the monitor before running it".into(),
         ));
     }
+    let valid_session = conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM monitor_definitions monitor
+            JOIN sessions session ON session.id = monitor.session_id
+            WHERE monitor.id = ?1 AND session.protocol = 'ssh'
+        )",
+        params![id],
+        |row| row.get::<_, bool>(0),
+    )?;
+    if !valid_session {
+        return Err(AppError::Validation(
+            "The monitor no longer references an available SSH session".into(),
+        ));
+    }
     conn.execute(
         "INSERT INTO monitor_run_requests (monitor_id, requested_at)
          VALUES (?1, ?2)
          ON CONFLICT(monitor_id) DO UPDATE SET requested_at = excluded.requested_at",
         params![id, chrono::Utc::now().to_rfc3339()],
     )?;
-    Ok(monitor)
+    monitor_by_id(conn, id)
 }
 
 async fn execute_monitor(
@@ -826,9 +879,10 @@ mod tests {
     use std::time::Instant;
 
     use super::{
-        acquire_monitor_run_lease, create_monitor, is_transient_ssh_error, load_monitor_run_config,
-        mark_monitor_run_started, monitor_commands, normalize_log_output, persist_failed_sample,
-        persist_sample, queue_monitor_run, run_monitor_by_id, CreateMonitorRequest,
+        acquire_monitor_run_lease, complete_monitor_run, create_monitor, is_transient_ssh_error,
+        load_monitor_run_config, mark_monitor_run_started, monitor_by_id, monitor_commands,
+        normalize_log_output, persist_failed_sample, persist_sample, queue_monitor_run,
+        run_monitor_by_id, CreateMonitorRequest,
     };
     use crate::{providers::arista_eos::parse_interfaces, AppError, Database};
 
@@ -976,10 +1030,17 @@ mod tests {
 
             let queued = queue_monitor_run(&conn, &monitor_id).unwrap();
             assert_eq!(queued.id, monitor_id);
+            assert_eq!(queued.execution_status, "queued");
             queue_monitor_run(&conn, &monitor_id).unwrap();
         }
         let config = load_monitor_run_config(&db.conn(), &monitor_id).unwrap();
         let lease = acquire_monitor_run_lease(&db, &config).unwrap();
+        assert_eq!(
+            monitor_by_id(&db.conn(), &monitor_id)
+                .unwrap()
+                .execution_status,
+            "running"
+        );
         assert!(run_monitor_by_id(&db, &monitor_id).await.is_err());
         assert_eq!(
             db.conn()
@@ -992,7 +1053,9 @@ mod tests {
             1
         );
         drop(lease);
-        mark_monitor_run_started(&mut db.conn(), &monitor_id).unwrap();
+        let request_token = mark_monitor_run_started(&mut db.conn(), &monitor_id)
+            .unwrap()
+            .unwrap();
         let (last_started_at, request_count): (Option<String>, i64) = db
             .conn()
             .query_row(
@@ -1004,6 +1067,33 @@ mod tests {
             )
             .unwrap();
         assert!(last_started_at.is_some());
+        assert_eq!(request_count, 1);
+        let newer_request = "2099-01-01T00:00:00Z";
+        db.conn()
+            .execute(
+                "UPDATE monitor_run_requests SET requested_at = ?1 WHERE monitor_id = ?2",
+                params![newer_request, monitor_id],
+            )
+            .unwrap();
+        complete_monitor_run(&db.conn(), &monitor_id, Some(&request_token)).unwrap();
+        let request_count = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM monitor_run_requests WHERE monitor_id = ?1",
+                params![monitor_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap();
+        assert_eq!(request_count, 1);
+        complete_monitor_run(&db.conn(), &monitor_id, Some(newer_request)).unwrap();
+        let request_count = db
+            .conn()
+            .query_row(
+                "SELECT COUNT(*) FROM monitor_run_requests WHERE monitor_id = ?1",
+                params![monitor_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap();
         assert_eq!(request_count, 0);
 
         drop(db);

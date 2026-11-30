@@ -17,4 +17,5 @@ pub mod snippets;
 pub mod terminal;
 pub mod terminal_logging;
 pub mod tunnels;
+pub mod vault_commands;
 pub mod vnc;

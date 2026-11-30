@@ -179,6 +179,7 @@ export interface MonitorDefinition {
   intervalSeconds: number;
   retentionHours: number;
   enabled: boolean;
+  executionStatus: "idle" | "queued" | "running";
   latestStatus?: "healthy" | "warning" | "critical" | "unknown" | "failed";
   latestObservedAt?: string;
   openIncidentCount: number;

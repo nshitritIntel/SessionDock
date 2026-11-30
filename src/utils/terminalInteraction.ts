@@ -1,4 +1,4 @@
-export type TerminalShortcutAction = "search" | "copy" | "paste" | "disconnect";
+export type TerminalShortcutAction = "search" | "copy" | "disconnect";
 
 interface TerminalKeyEvent {
   type: string;
@@ -17,8 +17,6 @@ export function getTerminalShortcutAction(
       return "search";
     case "c":
       return hasSelection ? "copy" : null;
-    case "v":
-      return "paste";
     case "q":
       return "disconnect";
     default:

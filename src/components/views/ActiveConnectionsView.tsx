@@ -3,7 +3,6 @@ import { Activity, ExternalLink, Power, RotateCw, Search, X } from "lucide-react
 import { useTranslation } from "react-i18next";
 import { nativeInvoke } from "../../api/native";
 import {
-  listTerminalPaneIds,
   type ConnectionStatus,
   type TerminalTab,
   useAppStore,
@@ -16,8 +15,6 @@ interface ConnectionRow {
   tab: TerminalTab;
   paneId: string;
   status: ConnectionStatus;
-  paneIndex: number;
-  paneCount: number;
 }
 
 const TERMINAL_PROTOCOLS = new Set(["ssh", "telnet", "serial"]);
@@ -37,7 +34,6 @@ export function ActiveConnectionsView() {
   const {
     tabs,
     removeTab,
-    closeTabPane,
     setActiveTab,
     setActivePane,
     setCurrentView,
@@ -46,16 +42,11 @@ export function ActiveConnectionsView() {
   } = useAppStore();
   const addToast = useToastStore((state) => state.addToast);
 
-  const rows = tabs.flatMap<ConnectionRow>((tab) => {
-    const paneIds = listTerminalPaneIds(tab.paneLayout ?? { type: "pane", id: tab.id });
-    return paneIds.map((paneId, paneIndex) => ({
-      tab,
-      paneId,
-      status: tab.paneStatuses?.[paneId] ?? tab.status,
-      paneIndex,
-      paneCount: paneIds.length,
-    }));
-  });
+  const rows = tabs.map<ConnectionRow>((tab) => ({
+    tab,
+    paneId: tab.id,
+    status: tab.paneStatuses?.[tab.id] ?? tab.status,
+  }));
   const connectedCount = rows.filter(({ status }) => status === "connected").length;
   const transitionalCount = rows.filter(({ status }) => status === "connecting" || status === "reconnecting").length;
   const attentionCount = rows.filter(({ status }) => ATTENTION_STATUSES.has(status)).length;
@@ -78,8 +69,7 @@ export function ActiveConnectionsView() {
       if (TERMINAL_PROTOCOLS.has(row.tab.protocol)) {
         await nativeInvoke("close_terminal", { tabId: row.paneId, protocol: row.tab.protocol });
       }
-      if (row.paneCount > 1) closeTabPane(row.tab.id, row.paneId);
-      else removeTab(row.tab.id);
+      removeTab(row.tab.id);
     } catch (error) {
       addToast("error", `${t("activeConnections.closeFailed")}: ${String(error)}`);
     }
@@ -137,7 +127,7 @@ export function ActiveConnectionsView() {
                 <div key={`${row.tab.id}:${row.paneId}`} className="grid min-h-11 grid-cols-[minmax(180px,1.5fr)_90px_minmax(170px,1.2fr)_105px_120px] items-center gap-2 border-b border-dock-border/70 px-2.5 py-1.5 hover:bg-dock-surface">
                   <div className="min-w-0">
                     <p className="truncate text-xs font-medium text-dock-text">{row.tab.sessionName}</p>
-                    <p className="truncate text-[9px] text-dock-text-muted">{row.paneCount > 1 ? t("activeConnections.pane", { index: row.paneIndex + 1, count: row.paneCount }) : row.paneId}</p>
+                    <p className="truncate text-[9px] text-dock-text-muted">{row.paneId}</p>
                   </div>
                   <span className="w-fit rounded bg-dock-sidebar px-1.5 py-0.5 text-[9px] font-semibold uppercase text-dock-text-muted">{row.tab.protocol}</span>
                   <div className="min-w-0 font-mono text-[10px] text-dock-text-muted">

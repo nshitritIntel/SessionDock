@@ -6,7 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { nativeInvoke } from "../../api/native";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Search, RotateCw, Trash2, Copy, ClipboardPaste, X, ChevronUp, ChevronDown, Columns2, Rows2, FolderOpen, Network, Code2, Cpu, ListChecks } from "lucide-react";
+import { Search, RotateCw, Trash2, Copy, ClipboardPaste, X, ChevronUp, ChevronDown, Columns2, Rows2, FolderOpen, Network, Code2, Cpu, ListChecks, KeyRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useAppStore, type TerminalAuxiliaryPanel, type TerminalTransferProtocol } from "../../stores/appStore";
@@ -16,6 +16,7 @@ import { useDiagnosticEvents } from "../../hooks/useDiagnosticEvents";
 import { findTerminalHighlights } from "../../utils/terminalHighlight";
 import { getTerminalContextMenuAction, getTerminalShortcutAction } from "../../utils/terminalInteraction";
 import { fitTerminalWhenVisible } from "../../utils/terminalLayout";
+import { findTerminalMatch, formatTerminalSearchResults } from "../../utils/terminalSearch";
 import { shouldPromptForPassword, type SshAuthenticationMethod } from "../../utils/sshAuthentication";
 import { blocksAutomaticReconnect, reconnectDelayMs, RECONNECT_STABLE_RESET_MS } from "../../utils/reconnectPolicy";
 import type { ReconnectMode } from "../../types";
@@ -24,6 +25,7 @@ import { TunnelPanel } from "./TunnelPanel";
 import { SnippetPanel } from "./SnippetPanel";
 import { DeviceInfoPanel } from "./DeviceInfoPanel";
 import { MultiExecPanel } from "./MultiExecPanel";
+import { VaultCommandPanel } from "./VaultCommandPanel";
 import { TerminalLoggingControl } from "./TerminalLoggingControl";
 import type { DeviceContext } from "../../device/providers";
 import "@xterm/xterm/css/xterm.css";
@@ -243,6 +245,7 @@ export function TerminalView({
   const [paneConnected, setPaneConnected] = useState(false);
   const [auxiliaryPanel, setAuxiliaryPanel] = useState<TerminalAuxiliaryPanel | null>(initialAuxiliaryPanel ?? null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState({ resultIndex: -1, resultCount: 0 });
   const [terminalLogRevision, setTerminalLogRevision] = useState(0);
   const [scheduledReconnect, setScheduledReconnect] = useState<{ attempt: number; seconds: number } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -501,20 +504,17 @@ export function TerminalView({
 
   // Search functions
   const handleSearchNext = useCallback(() => {
-    if (searchQuery && searchAddonRef.current) {
-      searchAddonRef.current.findNext(searchQuery);
-    }
+    findTerminalMatch(searchAddonRef.current, searchQuery, "next");
   }, [searchQuery]);
 
   const handleSearchPrev = useCallback(() => {
-    if (searchQuery && searchAddonRef.current) {
-      searchAddonRef.current.findPrevious(searchQuery);
-    }
+    findTerminalMatch(searchAddonRef.current, searchQuery, "previous");
   }, [searchQuery]);
 
   const closeSearch = useCallback(() => {
     setSearchOpen(false);
     setSearchQuery("");
+    setSearchResults({ resultIndex: -1, resultCount: 0 });
     searchAddonRef.current?.clearDecorations();
     terminalRef.current?.focus();
   }, []);
@@ -572,6 +572,7 @@ export function TerminalView({
     terminalRef.current = terminal;
     fitAddonRef.current = fitAddon;
     searchAddonRef.current = searchAddon;
+    const searchResultsDisposable = searchAddon.onDidChangeResults(setSearchResults);
     const semanticDecorations: SemanticDecorationLine[] = [];
 
     // CRITICAL: Remote terminal input must be forwarded UNCHANGED.
@@ -621,9 +622,6 @@ export function TerminalView({
           return false;
         case "copy":
           handleCopy();
-          return false;
-        case "paste":
-          handlePaste();
           return false;
         case "disconnect":
           handleDisconnect();
@@ -703,6 +701,7 @@ export function TerminalView({
       connectedRef.current = false;
       clearSemanticDecorations(semanticDecorations);
       selectionDisposable.dispose();
+      searchResultsDisposable.dispose();
       bellDisposable.dispose();
       unsubscribeSettings();
       resizeObserver.disconnect();
@@ -740,6 +739,7 @@ export function TerminalView({
         {protocol === "ssh" && <ToolbarBtn icon={Code2} title={t("snippets.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "snippets" ? null : "snippets")} />}
         {protocol === "ssh" && <ToolbarBtn icon={Cpu} title={t("deviceInfo.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "device" ? null : "device")} />}
         {protocol === "ssh" && <ToolbarBtn icon={ListChecks} title={t("multiExec.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "multiExec" ? null : "multiExec")} />}
+        {protocol === "ssh" && <ToolbarBtn icon={KeyRound} title={t("vaultCommand.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "vaultCommand" ? null : "vaultCommand")} />}
         <TerminalLoggingControl key={`${tabId}-${terminalLogRevision}`} tabId={tabId} />
         <ToolbarBtn icon={Search} title="Search (Ctrl+F)" onClick={() => { setSearchOpen(true); setTimeout(() => searchInputRef.current?.focus(), 50); }} />
         <div className="w-px h-4 bg-dock-border mx-1" />
@@ -756,7 +756,15 @@ export function TerminalView({
             ref={searchInputRef}
             type="text"
             value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); if (e.target.value) searchAddonRef.current?.findNext(e.target.value); }}
+            onChange={(e) => {
+              const query = e.target.value;
+              setSearchQuery(query);
+              if (query) findTerminalMatch(searchAddonRef.current, query, "next");
+              else {
+                searchAddonRef.current?.clearDecorations();
+                setSearchResults({ resultIndex: -1, resultCount: 0 });
+              }
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 if (e.shiftKey) handleSearchPrev();
@@ -767,6 +775,9 @@ export function TerminalView({
             placeholder="Search terminal..."
             className="flex-1 bg-transparent text-[12px] text-dock-text placeholder-dock-text-muted outline-none"
           />
+          <output className="min-w-12 text-center text-[10px] tabular-nums text-dock-text-muted" aria-live="polite">
+            {formatTerminalSearchResults(searchResults.resultIndex, searchResults.resultCount)}
+          </output>
           <button onClick={handleSearchPrev} className="p-0.5 rounded hover:bg-dock-border text-dock-text-muted" title="Previous"><ChevronUp size={14} /></button>
           <button onClick={handleSearchNext} className="p-0.5 rounded hover:bg-dock-border text-dock-text-muted" title="Next"><ChevronDown size={14} /></button>
           <button onClick={closeSearch} className="p-0.5 rounded hover:bg-dock-border text-dock-text-muted" title="Close"><X size={14} /></button>
@@ -793,6 +804,7 @@ export function TerminalView({
         {protocol === "ssh" && auxiliaryPanel === "snippets" && <SnippetPanel tabId={tabId} onClose={() => setAuxiliaryPanel(null)} />}
         {protocol === "ssh" && auxiliaryPanel === "device" && <DeviceInfoPanel tabId={tabId} context={deviceContext} onClose={() => setAuxiliaryPanel(null)} />}
         {protocol === "ssh" && auxiliaryPanel === "multiExec" && <MultiExecPanel tabId={tabId} onClose={() => setAuxiliaryPanel(null)} />}
+        {protocol === "ssh" && auxiliaryPanel === "vaultCommand" && <VaultCommandPanel tabId={tabId} onClose={() => setAuxiliaryPanel(null)} />}
       </div>
     </div>
   );

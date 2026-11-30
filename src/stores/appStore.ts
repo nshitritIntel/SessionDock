@@ -16,12 +16,13 @@ export type ConnectionStatus =
   | "reconnecting";
 
 export type TerminalSplitDirection = "horizontal" | "vertical";
-export type TerminalAuxiliaryPanel = "files" | "tunnels" | "snippets" | "device" | "multiExec";
+export type TerminalAuxiliaryPanel = "files" | "tunnels" | "snippets" | "device" | "multiExec" | "vaultCommand";
 export type TerminalTransferProtocol = "sftp" | "scp";
 
 export interface TerminalPane {
   type: "pane";
   id: string;
+  sessionTabId?: string;
 }
 
 export interface TerminalSplit {
@@ -62,7 +63,7 @@ export function splitTerminalPane(
           type: "split",
           id: splitId,
           direction,
-          children: [node, { type: "pane", id: newPaneId }],
+          children: [node, { type: "pane", id: newPaneId, sessionTabId: undefined }],
         }
       : node;
   }
@@ -82,6 +83,36 @@ export function closeTerminalPane(node: TerminalPaneNode, paneId: string): Termi
   if (!first) return second;
   if (!second) return first;
   return { ...node, children: [first, second] };
+}
+
+export function assignTerminalPaneSession(
+  node: TerminalPaneNode,
+  paneId: string,
+  sessionTabId: string | undefined,
+): TerminalPaneNode {
+  if (node.type === "pane") {
+    return node.id === paneId ? { ...node, sessionTabId } : node;
+  }
+  return {
+    ...node,
+    children: [
+      assignTerminalPaneSession(node.children[0], paneId, sessionTabId),
+      assignTerminalPaneSession(node.children[1], paneId, sessionTabId),
+    ],
+  };
+}
+
+export function clearTerminalPaneSession(node: TerminalPaneNode, sessionTabId: string): TerminalPaneNode {
+  if (node.type === "pane") {
+    return node.sessionTabId === sessionTabId ? { ...node, sessionTabId: undefined } : node;
+  }
+  return {
+    ...node,
+    children: [
+      clearTerminalPaneSession(node.children[0], sessionTabId),
+      clearTerminalPaneSession(node.children[1], sessionTabId),
+    ],
+  };
 }
 
 export interface TerminalTab {
@@ -139,6 +170,7 @@ interface AppState {
   updatePaneStatus: (tabId: string, paneId: string, status: ConnectionStatus) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
   splitTabPane: (tabId: string, paneId: string, direction: TerminalSplitDirection) => void;
+  assignPaneSession: (tabId: string, paneId: string, sessionTabId: string) => void;
   closeTabPane: (tabId: string, paneId: string) => void;
   setActivePane: (tabId: string, paneId: string) => void;
   requestTabReconnect: (tabId: string) => void;
@@ -171,7 +203,12 @@ export const useAppStore = create<AppState>()(persist((set) => ({
 
   removeTab: (id) =>
     set((state) => {
-      const newTabs = state.tabs.filter((t) => t.id !== id);
+      const newTabs = state.tabs
+        .filter((tab) => tab.id !== id)
+        .map((tab) => tab.paneLayout ? {
+          ...tab,
+          paneLayout: clearTerminalPaneSession(tab.paneLayout, id),
+        } : tab);
       const newActiveId =
         state.activeTabId === id
           ? newTabs[newTabs.length - 1]?.id ?? null
@@ -215,7 +252,7 @@ export const useAppStore = create<AppState>()(persist((set) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) => {
         if (tab.id !== tabId) return tab;
-        const layout = tab.paneLayout ?? { type: "pane" as const, id: tab.id };
+        const layout = tab.paneLayout ?? { type: "pane" as const, id: tab.id, sessionTabId: tab.id };
         if (countTerminalPanes(layout) >= 4) return tab;
         const newPaneId = crypto.randomUUID();
         return {
@@ -224,6 +261,19 @@ export const useAppStore = create<AppState>()(persist((set) => ({
           activePaneId: newPaneId,
         };
       }),
+    })),
+
+  assignPaneSession: (tabId, paneId, sessionTabId) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) => tab.id === tabId ? {
+        ...tab,
+        paneLayout: assignTerminalPaneSession(
+          tab.paneLayout ?? { type: "pane", id: tab.id, sessionTabId: tab.id },
+          paneId,
+          sessionTabId,
+        ),
+        activePaneId: paneId,
+      } : tab),
     })),
 
   closeTabPane: (tabId, paneId) =>
@@ -254,7 +304,7 @@ export const useAppStore = create<AppState>()(persist((set) => ({
     set((state) => ({
       tabs: state.tabs.map((tab) => tab.id === tabId ? {
         ...tab,
-        reconnectPaneId: tab.activePaneId ?? tab.id,
+        reconnectPaneId: tab.id,
         reconnectToken: (tab.reconnectToken ?? 0) + 1,
       } : tab),
     })),
@@ -300,13 +350,10 @@ export function findConnectedSshPane(tabs: TerminalTab[], activeTabId?: string |
   const orderedTabs = [...tabs].sort((first, second) => Number(second.id === activeTabId) - Number(first.id === activeTabId));
   for (const tab of orderedTabs) {
     if (tab.protocol !== "ssh" || tab.status !== "connected") continue;
-    const paneIds = listTerminalPaneIds(tab.paneLayout ?? { type: "pane", id: tab.id });
-    const activePaneId = tab.activePaneId && paneIds.includes(tab.activePaneId) ? tab.activePaneId : paneIds[0];
     const explicitStatuses = tab.paneStatuses && Object.keys(tab.paneStatuses).length > 0;
-    if (!explicitStatuses) return { tabId: tab.id, paneId: activePaneId };
-    if (tab.paneStatuses?.[activePaneId] === "connected") return { tabId: tab.id, paneId: activePaneId };
-    const connectedPaneId = paneIds.find((paneId) => tab.paneStatuses?.[paneId] === "connected");
-    if (connectedPaneId) return { tabId: tab.id, paneId: connectedPaneId };
+    if (!explicitStatuses || tab.paneStatuses?.[tab.id] === "connected") {
+      return { tabId: tab.id, paneId: tab.id };
+    }
   }
   return undefined;
 }

@@ -5,7 +5,9 @@ import { useAppStore } from "../stores/appStore";
 import { useSessionStore } from "../stores/sessionStore";
 
 vi.mock("../components/TerminalTabs", () => ({ TerminalTabs: () => <div>terminal-tabs</div> }));
-vi.mock("../components/terminal/TerminalPaneLayout", () => ({ TerminalPaneLayout: () => <div data-testid="terminal-pane" /> }));
+vi.mock("../components/terminal/TerminalPaneLayout", () => ({
+  TerminalPaneLayout: ({ visible }: { visible: boolean }) => <div data-testid="terminal-pane" className={visible ? "z-10" : "hidden"} />,
+}));
 vi.mock("../components/views/SessionList", () => ({ SessionList: ({ title }: { title: string }) => <div>{title}</div> }));
 vi.mock("../components/views/HomeView", () => ({ HomeView: () => <div>home-view</div> }));
 vi.mock("../components/views/SettingsView", () => ({ SettingsView: () => null }));
@@ -53,13 +55,13 @@ describe("MainContent", () => {
     render(<MainContent {...props} />);
 
     expect(screen.getByText(title).parentElement).not.toHaveClass("hidden");
-    expect(screen.getByTestId("terminal-pane").parentElement).toHaveClass("hidden");
+    expect(screen.getByTestId("terminal-pane")).toHaveClass("hidden");
   });
 
   it("shows the open terminal only in terminal view", () => {
     useAppStore.setState({ currentView: "terminal" });
     render(<MainContent {...props} />);
 
-    expect(screen.getByTestId("terminal-pane").parentElement).toHaveClass("z-10");
+    expect(screen.getByTestId("terminal-pane")).toHaveClass("z-10");
   });
 });

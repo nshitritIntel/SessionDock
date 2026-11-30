@@ -6,7 +6,7 @@ A modern desktop application for managing SSH, Telnet, Serial, BMC, and VNC remo
 
 Built for network engineers, data-center technicians, system administrators, and IT professionals who manage hundreds or thousands of network devices.
 
-![Version](https://img.shields.io/badge/version-2.0.9-blue)
+![Version](https://img.shields.io/badge/version-2.0.10-blue)
 ![Platform](https://img.shields.io/badge/release-Windows%20x64-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -45,10 +45,10 @@ Built for network engineers, data-center technicians, system administrators, and
 - **BMC diagnostics** - Test HTTP(S) reachability, latency, authentication responses, and optional Redfish discovery before connecting.
 - **Telnet support** - Connect to legacy network equipment with a clear transport security warning.
 - **Serial support** - Detect connected serial ports, merge the Windows serial registry as a discovery fallback, sort COM ports naturally, and configure baud rate, data bits, stop bits, parity, and flow control.
-- **Tabbed and split terminal workspace** - Run multiple concurrent sessions, split a terminal right or down into as many as four panes, and focus or close panes independently.
-- **Active Connections workspace** - Search and filter every open pane, inspect protocol, endpoint, and live status, then focus, reconnect, explicitly disconnect, or close it from one operational table.
+- **Tabbed and split terminal workspace** - Arrange existing terminal sessions into as many as four panes without opening duplicate backend connections, and focus or close visual panes independently.
+- **Active Connections workspace** - Search and filter every underlying connection, inspect protocol, endpoint, and live status, then focus, reconnect, explicitly disconnect, or close it from one operational table.
 - **Full terminal interaction** - Raw keyboard input, control sequences, selection-aware copy, right-click paste, resize, links, scrolling, and remote output are handled by xterm.js.
-- **Terminal search** - Find text in the active terminal and move between matches.
+- **Terminal search** - Find text in the active terminal with highlighted matches, active-match emphasis, and a live current/total count.
 - **Opt-in terminal logging** - Record raw remote output for SSH, Telnet, or Serial panes to timestamped files in an explicitly selected local folder, with a persistent recording indicator and pane-owned stop/flush behavior.
 - **Optional auto reconnect** - Configure saved SSH, Telnet, and Serial sessions to stay disconnected, retry once, or retry automatically with exponential backoff capped at 30 seconds and a visible cancel control.
 - **Command snippets** - Create, search, edit, favorite, and categorize reusable commands in a pane-side library; insertion shows and copies the exact command into the SSH terminal without pressing Enter.
@@ -58,7 +58,8 @@ Built for network engineers, data-center technicians, system administrators, and
 - **Vendor-aware interface monitoring** - Run provider-owned, read-only checks for one explicit interface on Arista EOS or Cisco IOS/IOS-XE through trusted saved SSH sessions.
 - **Network Health workspace** - Review automatically refreshed monitor rollups and samples, copy retained raw output, acknowledge or unacknowledge incidents, adjust intervals, capture baselines, compare snapshots, and schedule maintenance windows.
 - **Native monitor alerts** - Notify on new unresolved monitor occurrences with persistent deduplication, a one-hour cooldown, and maintenance-window suppression.
-- **MultiExec** - Review one exact command against explicitly selected connected SSH panes, confirm modifying or high-risk batches, and inspect status plus raw output independently for every target.
+- **MultiExec** - Review one exact command against explicitly selected connected SSH sessions, confirm modifying or high-risk batches, and select or copy raw stdout/stderr independently for every target.
+- **Secure vault commands** - Execute an explicit SSH command template containing `$(vault credential.username)` or `$(vault credential.password)` references without exposing resolved values to React or terminal input history.
 - **Semantic output colors** - Optionally highlights IP/CIDR addresses, MAC addresses, interfaces, VLANs, timestamps, status words, and ping results without changing the remote byte stream or overriding native ANSI colors.
 
 ### Session organization
@@ -120,16 +121,25 @@ All tunnel listeners are restricted to `127.0.0.1`.
 
 Diagnostics use backend allowlisted commands; this workspace does not accept arbitrary commands.
 
+### Secure vault commands
+
+1. Open a connected SSH terminal and select **Secure vault command** from its toolbar.
+2. Enter one command with references such as `$(vault hls3.username)` or `$(vault hls3.password)`. Quote profile names containing spaces or punctuation, for example `$(vault "Data Center".password)`.
+3. Review the reference count. Commands containing a password require explicit acknowledgement that the expanded value may be visible in remote process arguments while the command runs.
+4. Execute the command. Rust resolves exact credential-profile names from the OS vault, safely quotes values for the remote POSIX shell, runs a bounded SSH command channel, and emits only redacted command output and status metadata.
+
+The template contains references only and may exist briefly in frontend state. Resolved usernames and passwords never return through IPC, enter the interactive terminal input stream, or get saved by SessionDock as command history. Expanded command and output buffers are zeroized after use. The remote operating system can still expose command-line arguments to sufficiently privileged users, shell auditing, or process inspection. Exact password echoes are redacted from displayed output on a best-effort basis; transformed, encoded, fragmented, or otherwise altered secret values may not be recognized. Do not use this workflow where remote command-line exposure is unacceptable.
+
 ### Network Health
 
 1. Open **Network Health**, select a saved SSH session, and explicitly choose **Arista EOS** or **Cisco IOS / IOS-XE**.
 2. Enter one interface and choose a 30-second-to-1-hour polling interval. Monitoring always uses provider-owned read-only commands; arbitrary command text is neither stored nor executed.
-3. Review automatically refreshed health rollups, samples, matching logs, and incidents. **Run Now** queues a check immediately without blocking the workspace. Copy retained output, acknowledge or unacknowledge incidents, copy a successful sample as a baseline, or compare later samples with that baseline.
+3. Review automatically refreshed health rollups, samples, matching logs, and incidents. **Run Now** durably queues a check without blocking the workspace, displays queued/running state, and reports the persisted outcome. Copy retained output, acknowledge or unacknowledge incidents, copy a successful sample as a baseline, or compare later samples with that baseline.
 4. Add a maintenance window to suppress native notifications globally or for one session during planned work.
 
 Arista EOS uses `show interfaces <INTERFACE> | json` and `show logging | grep <INTERFACE>`. Cisco IOS/IOS-XE uses conventional `show interfaces <INTERFACE>` text and `show logging | include <INTERFACE>`. Sanitized parser fixtures cover both providers; this release was not validated against physical Cisco hardware. Cisco NX-OS, Juniper Junos, and other platforms are not yet supported and are not treated as generic Cisco IOS devices.
 
-The detached monitor worker starts with SessionDock, checks due work every second even while earlier checks are running, runs up to four different saved sessions concurrently, and prevents scheduled/manual overlap for the same session. Intervals are measured between run start times so SSH collection duration does not add scheduler drift. A failed collection is retained as a failed sample without deleting prior history. The worker can continue after the main window exits, but it is not registered to start at OS login; monitoring therefore does not continue across a reboot until SessionDock is started again.
+The detached monitor worker starts with SessionDock, checks due work every second even while earlier checks are running, runs up to four different saved sessions concurrently, and prevents scheduled/manual overlap for the same session. Intervals are measured between run start times so SSH collection duration does not add scheduler drift. Manual requests remain queued through lease contention and are acknowledged only after a successful or failed sample is durably stored; a newer request cannot be consumed by an older run. A failed collection is retained as a failed sample without deleting prior history. The worker can continue after the main window exits, but it is not registered to start at OS login; monitoring therefore does not continue across a reboot until SessionDock is started again.
 
 ## Security
 
@@ -147,6 +157,7 @@ The detached monitor worker starts with SessionDock, checks due work every secon
 - Device provider matching uses configured local metadata only; fallback never guesses a vendor, Quick Command classification is advisory, and commands are neither probed nor executed automatically
 - Structured diagnostics accept provider and check identifiers only; Rust resolves a fixed allowlist, uses a separate SSH channel, caps runtime and combined output, cancels pane-owned jobs on close, and keeps global history in bounded memory only
 - MultiExec reclassifies commands in Rust, treats classification as advisory, limits each batch to 25 unique connected panes, requires explicit acknowledgement for modifying commands and an exact target-count phrase for high-risk commands, and applies per-target runtime/output caps
+- Secure vault commands accept only explicit `username` and `password` references, resolve exact profile names in Rust, require acknowledgement before password use, safely shell-quote resolved values, bound runtime/output, redact exact password echoes on a best-effort basis, and zeroize secret-bearing buffers after use
 - Terminal logging is disabled by default, requires an explicit sensitive-data confirmation and native folder selection, writes create-new timestamped files locally, never uploads them, performs no claimed secret redaction, and flushes when its pane closes
 - Auto reconnect remains disabled by default, never runs after an explicit disconnect, and stops for host-key trust decisions, interactive credential prompts, and authentication-stage failures
 - No telemetry, no analytics, no cloud backend
@@ -240,7 +251,7 @@ npm run dev
 
 # Or manually:
 npx tauri build
-# Output: src-tauri\target\release\bundle\nsis\SessionDock_2.0.9_x64-setup.exe
+# Output: src-tauri\target\release\bundle\nsis\SessionDock_2.0.10_x64-setup.exe
 ```
 
 > **Intel network users:** The build script automatically sets the proxy (`proxy-iil.intel.com:912`). If you're on a different network, remove the proxy lines from `build.ps1`.

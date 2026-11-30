@@ -345,7 +345,10 @@
     "closeOthers": "סגור אחרות",
     "closeAll": "סגור הכל",
     "pin": "הצמד לשונית",
-    "unpin": "בטל הצמדה"
+    "unpin": "בטל הצמדה",
+    "selectSession": "בחירת חיבור פתוח",
+    "closePane": "סגירת חלונית",
+    "noAvailableSessions": "כל החיבורים הפתוחים כבר מסודרים בפריסה זו."
   },
   "terminalLogging": {
     "start": "התחלת תיעוד מסוף",
@@ -463,6 +466,9 @@
     "exitCode": "קוד יציאה",
     "truncated": "הפלט קוצר בגבול הבטיחות",
     "rawOutput": "פלט גולמי",
+    "copyRawOutput": "העתקת פלט גולמי",
+    "rawOutputCopied": "הפלט הגולמי הועתק",
+    "rawOutputCopyFailed": "העתקת הפלט הגולמי נכשלה: {{error}}",
     "risk": {
       "read_only": "לקריאה בלבד",
       "potentially_modifying": "עלול לבצע שינויים",
@@ -474,6 +480,19 @@
       "failed": "נכשל",
       "cancelled": "בוטל"
     }
+  },
+  "vaultCommand": {
+    "title": "פקודה מאובטחת מהכספת",
+    "close": "סגירת פקודה מאובטחת מהכספת",
+    "template": "תבנית פקודה",
+    "review": "בדיקת הפניות",
+    "inspecting": "בודק...",
+    "referenceCount": "{{count}} הפניות לכספת",
+    "remoteExposureWarning": "ברור לי שערכי סיסמה עשויים להיות גלויים בארגומנטים של תהליכים במערכת המרוחקת בזמן הרצת הפקודה. SessionDock אינו מוסיף את הפקודה המורחבת להיסטוריית המסוף ומסתיר פלט תואם במאמץ סביר.",
+    "execute": "הרצה מאובטחת",
+    "executing": "מריץ...",
+    "completed": "הפקודה המאובטחת הושלמה",
+    "failed": "הפקודה המאובטחת נכשלה במצב {{status}}"
   },
   "deviceInfo": {
     "title": "מידע על המכשיר",
@@ -621,6 +640,11 @@
     "reason": "סיבת התחזוקה",
     "noMaintenance": "אין חלונות תחזוקה.",
     "runQueued": "בדיקת הניטור נוספה לתור",
+    "runCompleted": "בדיקת הניטור הושלמה במצב: {{status}}",
+    "execution": {
+      "queued": "בתור",
+      "running": "פועל"
+    },
     "runFailed": "הרצת הניטור נכשלה",
     "loadFailed": "טעינת בריאות הרשת נכשלה",
     "updateFailed": "עדכון הניטור נכשל",

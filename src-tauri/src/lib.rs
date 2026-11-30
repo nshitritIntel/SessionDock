@@ -169,6 +169,8 @@ pub fn run() {
             commands::multi_exec::classify_multi_exec_command,
             commands::multi_exec::start_multi_exec,
             commands::multi_exec::cancel_multi_exec,
+            commands::vault_commands::inspect_vault_command,
+            commands::vault_commands::execute_vault_command,
             commands::monitoring::create_monitor_definition,
             commands::monitoring::get_monitor_definitions,
             commands::monitoring::set_monitor_enabled,

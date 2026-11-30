@@ -150,6 +150,10 @@ describe("Terminal local interactions", () => {
     expect(getTerminalShortcutAction(keydown("q", false), false)).toBeNull();
   });
 
+  it("leaves keyboard paste to xterm so it is forwarded exactly once", () => {
+    expect(getTerminalShortcutAction(keydown("v"), false)).toBeNull();
+  });
+
   it("right-click copies a selection and otherwise pastes", () => {
     expect(getTerminalContextMenuAction(true)).toBe("copy");
     expect(getTerminalContextMenuAction(false)).toBe("paste");

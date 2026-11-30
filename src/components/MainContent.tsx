@@ -51,6 +51,8 @@ export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImpor
     .filter((session) => session.last_connected_at)
     .sort((first, second) => (second.last_connected_at || "").localeCompare(first.last_connected_at || ""));
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const terminalTabs = tabs.filter((tab) => tab.protocol === "ssh" || tab.protocol === "telnet" || tab.protocol === "serial");
+  const activeTerminalTab = terminalTabs.find((tab) => tab.id === activeTabId);
 
   const showTerminal = activeTab && currentView === "terminal";
 
@@ -59,8 +61,16 @@ export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImpor
       {tabs.length > 0 && <TerminalTabs />}
 
       <div className="flex-1 overflow-hidden relative">
+        {terminalTabs.length > 0 && (
+          <TerminalPaneLayout
+            activeTab={activeTerminalTab}
+            tabs={terminalTabs}
+            sessions={sessions}
+            visible={showTerminal === true && Boolean(activeTerminalTab)}
+          />
+        )}
         {/* Terminal layer — always mounted for each tab, visibility toggled */}
-        {tabs.map((tab) => {
+        {tabs.filter((tab) => tab.protocol === "vnc" || tab.protocol === "bmc").map((tab) => {
           const sess = sessions.find((s) => s.id === tab.sessionId);
           return (
             <div
@@ -69,10 +79,8 @@ export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImpor
             >
               {tab.protocol === "vnc" ? (
                 <VncViewerView tab={tab} session={sess} active={showTerminal === true && tab.id === activeTabId} />
-              ) : tab.protocol === "bmc" ? (
-                <BmcConsoleView tab={tab} active={showTerminal === true && tab.id === activeTabId} />
               ) : (
-                <TerminalPaneLayout tab={tab} session={sess} />
+                <BmcConsoleView tab={tab} active={showTerminal === true && tab.id === activeTabId} />
               )}
             </div>
           );

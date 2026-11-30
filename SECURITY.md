@@ -123,6 +123,15 @@ User-created terminal logs are a separate, explicitly enabled feature. They cont
 - Global cancel actions use the narrow diagnostics manager command. Closing an owning pane cancels its native jobs and marks any active runtime records cancelled if the final event races with unmount.
 - Raw output can contain sensitive infrastructure details. It is displayed only on explicit expansion and is never uploaded by SessionDock.
 
+### Secure Vault Commands
+
+- The secure command panel keeps only a reference template in frontend memory. Rust parses `$(vault credential.username)` and `$(vault credential.password)`, resolves exact credential-profile names from the OS vault, and never returns resolved values through IPC.
+- References are single-line and length-bounded. Only `username` and `password` fields are accepted. Resolved values are POSIX-shell quoted before execution through a bounded SSH command channel on an already authenticated, host-key-verified connection.
+- Password references require explicit acknowledgement that the remote host may expose command arguments through process inspection, shell auditing, or other privileged facilities. SessionDock cannot prevent or detect remote-side disclosure.
+- The expanded command is not sent through the interactive terminal input stream and is not stored in SessionDock command history, SQLite, settings, exports, telemetry, or logs. Expanded commands, resolved password values, and secret-bearing output buffers are zeroized after use, including error paths controlled by SessionDock.
+- Exact password values are replaced in displayed stdout/stderr on a best-effort basis. Transformed, encoded, fragmented, or otherwise altered values may evade redaction. Users must not treat output redaction as a substitute for avoiding secret output.
+- Credential profile names and usernames are metadata stored in SQLite and may appear in validation errors. Passwords and private-key passphrases remain OS-vault-only.
+
 ### Automatic Reconnect
 
 - Automatic reconnect is disabled by default and configured per saved session.

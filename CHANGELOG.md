@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.10] - 2026-11-29
+
+### Added
+
+- Add highlighted terminal-search results with current/total counts and next/previous navigation
+- Add per-target raw-output copying to MultiExec
+- Add backend-only secure vault command references for credential usernames and passwords, including quoted profile names and explicit remote argument-exposure acknowledgement
+
+### Changed
+
+- Make split panes arrange existing terminal sessions while preserving exactly one mounted terminal and backend connection per session
+- Show durable queued and running state for Network Health manual checks and report their persisted outcome
+
+### Fixed
+
+- Prevent `Ctrl+V` from being handled by both SessionDock and xterm.js
+- Preserve newer **Run Now** requests queued during an active check and acknowledge requests only after sample persistence succeeds
+- Route reconnect, tunnel, MultiExec, and Active Connections actions through stable terminal connection IDs instead of visual pane IDs
+
+### Security
+
+- Resolve vault references exclusively in Rust, safely quote remote shell values, bound execution and output, redact exact password echoes on a best-effort basis, and zeroize secret-bearing buffers on success and controlled error paths
+
 ## [2.0.9] - 2026-11-23
 
 ### Changed
