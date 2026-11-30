@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalPaneLayout } from "../components/terminal/TerminalPaneLayout";
+import { getPaneGeometry } from "../components/terminal/terminalPaneGeometry";
 import { useAppStore, type TerminalTab } from "../stores/appStore";
 
 vi.mock("zustand/middleware", () => ({
@@ -59,5 +60,48 @@ describe("TerminalPaneLayout", () => {
     expect(layout.type).toBe("split");
     if (layout.type !== "split") return;
     expect(layout.children[1]).toMatchObject({ id: "pane-b", sessionTabId: "tab-b" });
+  });
+
+  it("resizes a split without remounting or reassigning sessions", () => {
+    render(<TerminalPaneLayout activeTab={tabs[0]} tabs={tabs} sessions={[]} visible />);
+
+    fireEvent.keyDown(screen.getByRole("separator"), { key: "ArrowRight" });
+
+    const layout = useAppStore.getState().tabs[0].paneLayout!;
+    expect(layout).toMatchObject({ id: "split-a", ratio: 0.52 });
+    expect(screen.getAllByTestId("terminal-tab-a")).toHaveLength(1);
+    expect(screen.getAllByTestId("terminal-tab-b")).toHaveLength(1);
+  });
+
+  it("applies independent ratios to nested mixed-direction splits", () => {
+    const geometry = getPaneGeometry({
+      type: "split",
+      id: "outer",
+      direction: "horizontal",
+      ratio: 0.6,
+      children: [
+        { type: "pane", id: "left", sessionTabId: "tab-a" },
+        {
+          type: "split",
+          id: "inner",
+          direction: "vertical",
+          ratio: 0.25,
+          children: [
+            { type: "pane", id: "top", sessionTabId: "tab-b" },
+            { type: "pane", id: "bottom" },
+          ],
+        },
+      ],
+    });
+
+    expect(geometry.panes).toEqual([
+      expect.objectContaining({ paneId: "left", width: 60, height: 100 }),
+      expect.objectContaining({ paneId: "top", left: 60, top: 0, width: 40, height: 25 }),
+      expect.objectContaining({ paneId: "bottom", left: 60, top: 25, width: 40, height: 75 }),
+    ]);
+    expect(geometry.dividers.map(({ splitId, ratio }) => [splitId, ratio])).toEqual([
+      ["outer", 0.6],
+      ["inner", 0.25],
+    ]);
   });
 });

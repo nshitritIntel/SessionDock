@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-11-30
+
+### Added
+
+- Add draggable, keyboard-adjustable nested terminal split dividers while preserving one mounted terminal and backend connection per session
+- Add an inline secure vault command composer that reuses the existing backend-only inspect, acknowledge, execute, redact, and zeroize flow
+- Add entire-device Network Health monitoring for Arista EOS and Cisco IOS/IOS-XE with CPU, memory, uptime, temperature, fan, power-supply, resource-trend, and incident views
+- Add configurable CPU and memory warning/critical thresholds with recovery hysteresis and reliable uptime-decrease reboot detection
+
+### Changed
+
+- Allow one device monitor plus multiple interface monitors per saved session and provider without discarding existing monitor history during migration
+- Report unsupported device metrics as unavailable and preserve successful metrics when another provider command is unsupported
+- Derive stale monitor state as Unknown after the larger of two polling intervals or two minutes
+- Publish Windows releases from GitHub Actions without waiting for macOS packaging, and stop retaining installer binaries in the repository or local release folders
+
+### Fixed
+
+- Restore exactly-once native `Ctrl+V` paste on Windows/Linux and `Cmd+V` on macOS, including multiline, Unicode, and special-character clipboard content
+- Evaluate interface error and discard health from counter increases instead of cumulative lifetime totals, and resolve warnings after counters stabilize
+- Preserve monitor scheduler state while upgrading the monitoring schema
+
+### Security
+
+- Keep all entire-device commands provider-owned, read-only, and bounded; validate scopes and thresholds before persistence and separate collection failures from hardware incidents
+- Reject ambiguous vault references inside double quotes, preserve escaped and single-quoted references literally, and fail closed when a resolved username or password is empty
+
+## [2.0.11] - 2026-11-30
+
+### Fixed
+
+- Bound update checks and installer downloads so transient proxy or release-CDN stalls return an actionable retry error instead of remaining at zero percent indefinitely
+- Force a blocked Network Health worker to release the application binary after a graceful shutdown window so installation can continue
+- Show a connecting state until the updater receives the first installer bytes, then switch to measured download progress
+
 ## [2.0.10] - 2026-11-29
 
 ### Added

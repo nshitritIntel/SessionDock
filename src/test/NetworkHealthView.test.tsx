@@ -253,4 +253,39 @@ describe("NetworkHealthView", () => {
       }),
     }));
   });
+
+  it("creates an entire-device monitor without an interface scope", async () => {
+    useSessionStore.setState({ sessions: [{
+      id: monitor.sessionId, name: "Core 1", host: "192.0.2.30", port: 22, protocol: "ssh",
+      username: "admin", authentication_method: "ssh_agent", jump_host_ids: [], favorite: false,
+      device_type: "EOS", vendor: "Arista", connection_timeout: 30, keepalive_interval: 60,
+      created_at: "2026-01-01", updated_at: "2026-01-01", connection_count: 0,
+      bmc_use_https: true, bmc_viewer_mode: "web", bmc_ignore_tls_errors: false,
+      bmc_open_console_automatically: false, bmc_open_fullscreen: false,
+      bmc_timeout_seconds: 30, bmc_redfish_enabled: true, bmc_cookie_persistence: "application",
+    }] });
+    render(<NetworkHealthView />);
+    await screen.findByText("Leaf interfaces");
+    fireEvent.click(screen.getByText("monitoring.addMonitor"));
+    fireEvent.click(screen.getByText("monitoring.entireDevice"));
+
+    expect(screen.queryByLabelText("monitoring.interface")).not.toBeInTheDocument();
+    fireEvent.change(screen.getAllByRole("spinbutton")[0], { target: { value: "75" } });
+    fireEvent.click(screen.getByText("common.create"));
+
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("create_monitor_definition", {
+      request: expect.objectContaining({
+        sessionId: monitor.sessionId,
+        providerId: "arista-eos",
+        monitorKind: "device",
+        interfaceName: undefined,
+        thresholds: {
+          cpuWarningPercent: 75,
+          cpuCriticalPercent: 90,
+          memoryWarningPercent: 80,
+          memoryCriticalPercent: 90,
+        },
+      }),
+    }));
+  });
 });

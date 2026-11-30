@@ -1,6 +1,6 @@
 import type { Update } from "@tauri-apps/plugin-updater";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { installUpdate } from "../utils/installUpdate";
+import { installUpdate, UPDATE_DOWNLOAD_TIMEOUT_MS } from "../utils/installUpdate";
 
 const mocks = vi.hoisted(() => ({
   events: [] as string[],
@@ -15,7 +15,7 @@ vi.mock("../api/commands", () => ({
 
 function updateWith(
   install: (options?: { restartAfterInstall?: boolean }) => Promise<void>,
-  download: () => Promise<void> = async () => {
+  download: (onEvent?: unknown, options?: { timeout?: number }) => Promise<void> = async () => {
     mocks.events.push("download");
   },
 ): Update {
@@ -52,6 +52,9 @@ describe("update worker lifecycle", () => {
       "installing",
       "install",
     ]);
+    expect(update.download).toHaveBeenCalledWith(expect.any(Function), {
+      timeout: UPDATE_DOWNLOAD_TIMEOUT_MS,
+    });
     expect(install).toHaveBeenCalledWith({ restartAfterInstall: true });
     expect(mocks.restartWorker).not.toHaveBeenCalled();
   });
@@ -72,7 +75,9 @@ describe("update worker lifecycle", () => {
       throw new Error("download failed");
     });
 
-    await expect(installUpdate(update, vi.fn(), vi.fn())).rejects.toThrow("download failed");
+    await expect(installUpdate(update, vi.fn(), vi.fn())).rejects.toThrow(
+      "Unable to download the update. Check your network or proxy connection, then retry.",
+    );
 
     expect(mocks.stopWorker).not.toHaveBeenCalled();
     expect(mocks.restartWorker).not.toHaveBeenCalled();

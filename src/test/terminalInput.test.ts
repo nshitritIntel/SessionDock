@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getTerminalContextMenuAction, getTerminalShortcutAction } from "../utils/terminalInteraction";
+import { getTerminalContextMenuAction, getTerminalShortcutAction, isMacPlatform, pasteTerminalClipboard } from "../utils/terminalInteraction";
 
 /**
  * Terminal Input Safety Regression Tests
@@ -138,7 +138,7 @@ describe("Terminal Input Safety", () => {
 });
 
 describe("Terminal local interactions", () => {
-  const keydown = (key: string, ctrlKey = true) => ({ type: "keydown", key, ctrlKey });
+  const keydown = (key: string, ctrlKey = true, metaKey = false) => ({ type: "keydown", key, ctrlKey, metaKey });
 
   it("keeps bare Ctrl+C available for remote SIGINT", () => {
     expect(getTerminalShortcutAction(keydown("c"), false)).toBeNull();
@@ -150,12 +150,48 @@ describe("Terminal local interactions", () => {
     expect(getTerminalShortcutAction(keydown("q", false), false)).toBeNull();
   });
 
-  it("leaves keyboard paste to xterm so it is forwarded exactly once", () => {
-    expect(getTerminalShortcutAction(keydown("v"), false)).toBeNull();
+  it("owns Ctrl+V on Windows and Linux exactly once", () => {
+    expect(getTerminalShortcutAction(keydown("v"), false, false)).toBe("paste");
+    expect(getTerminalShortcutAction(keydown("v", false), false, false)).toBeNull();
+    expect(getTerminalShortcutAction(keydown("v", true, true), false, false)).toBeNull();
+  });
+
+  it("owns Cmd+V on macOS without consuming Ctrl+V", () => {
+    expect(getTerminalShortcutAction(keydown("v", false, true), false, true)).toBe("paste");
+    expect(getTerminalShortcutAction(keydown("v"), false, true)).toBeNull();
+  });
+
+  it("detects macOS platform names", () => {
+    expect(isMacPlatform("MacIntel")).toBe(true);
+    expect(isMacPlatform("Win32")).toBe(false);
+    expect(isMacPlatform("Linux x86_64")).toBe(false);
   });
 
   it("right-click copies a selection and otherwise pastes", () => {
     expect(getTerminalContextMenuAction(true)).toBe("copy");
     expect(getTerminalContextMenuAction(false)).toBe("paste");
+  });
+
+  it.each([
+    "show interfaces status",
+    "line one\nline two\n",
+    "echo '$HOME; \\ path'",
+    "שלום 世界",
+    "x".repeat(16_384),
+  ])("forwards one clipboard payload unchanged", async (clipboard) => {
+    const writes: string[] = [];
+
+    expect(await pasteTerminalClipboard(async () => clipboard, async (text) => { writes.push(text); })).toBe(true);
+    expect(writes).toEqual([clipboard]);
+  });
+
+  it("does not write an empty clipboard and keeps repeated pastes independent", async () => {
+    const writes: string[] = [];
+    const write = async (text: string) => { writes.push(text); };
+
+    expect(await pasteTerminalClipboard(async () => "", write)).toBe(false);
+    await pasteTerminalClipboard(async () => "first", write);
+    await pasteTerminalClipboard(async () => "second", write);
+    expect(writes).toEqual(["first", "second"]);
   });
 });

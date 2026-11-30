@@ -184,6 +184,18 @@ export function NetworkHealthView() {
     setManualRun(undefined);
   }, [addToast, manualRun, monitors, t]);
 
+  useEffect(() => {
+    if (selectedMonitor?.monitorKind !== "device" || !samples[0]) return;
+    if (sampleDetail?.sample.id === samples[0].id) return;
+    let cancelled = false;
+    void getMonitorSampleDetail(samples[0].id).then((detail) => {
+      if (!cancelled) setSampleDetail(detail);
+    }).catch(() => {
+      // The summary remains usable while an individual detail request is unavailable.
+    });
+    return () => { cancelled = true; };
+  }, [sampleDetail?.sample.id, samples, selectedMonitor?.monitorKind]);
+
   const refresh = async () => {
     try {
       await refreshOverview();
@@ -304,6 +316,7 @@ export function NetworkHealthView() {
         ) : activeTab === "overview" ? (
           <Overview
             monitors={monitors}
+            incidents={incidents}
             selectedId={selectedMonitorId}
             samples={samples}
             onSelect={setSelectedMonitorId}
@@ -407,8 +420,13 @@ function MonitorSetup({ sessions, onClose, onCreated }: {
     inferMonitorProvider(sessions[0]),
   );
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<"interfaces" | "device">("interfaces");
   const [interfaceName, setInterfaceName] = useState("");
   const [intervalSeconds, setIntervalSeconds] = useState(300);
+  const [cpuWarning, setCpuWarning] = useState(80);
+  const [cpuCritical, setCpuCritical] = useState(90);
+  const [memoryWarning, setMemoryWarning] = useState(80);
+  const [memoryCritical, setMemoryCritical] = useState(90);
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async (event: React.FormEvent) => {
@@ -419,11 +437,17 @@ function MonitorSetup({ sessions, onClose, onCreated }: {
       const monitor = await createMonitorDefinition({
         sessionId,
         providerId: providerId as NetworkMonitorProviderId,
-        monitorKind: "interfaces",
-        interfaceName: interfaceName.trim(),
-        displayName: name.trim() || `${session?.name ?? "Arista"} interfaces`,
+        monitorKind: scope,
+        interfaceName: scope === "interfaces" ? interfaceName.trim() : undefined,
+        displayName: name.trim() || `${session?.name ?? "Network device"} ${scope === "device" ? "health" : "interfaces"}`,
         intervalSeconds,
         retentionHours: 168,
+        thresholds: scope === "device" ? {
+          cpuWarningPercent: cpuWarning,
+          cpuCriticalPercent: cpuCritical,
+          memoryWarningPercent: memoryWarning,
+          memoryCriticalPercent: memoryCritical,
+        } : undefined,
       });
       await onCreated(monitor);
     } catch (error) {
@@ -435,7 +459,14 @@ function MonitorSetup({ sessions, onClose, onCreated }: {
 
   return (
     <form onSubmit={submit} className="border-b border-dock-border bg-dock-surface px-5 py-4">
-      <div className="mx-auto grid max-w-7xl items-end gap-3 lg:grid-cols-[minmax(12rem,1fr)_10rem_10rem_minmax(12rem,1fr)_9rem_auto]">
+      <div className="mx-auto grid max-w-7xl items-end gap-3 md:grid-cols-2 xl:grid-cols-6">
+        <fieldset className="text-[11px] text-dock-text-muted">
+          <legend>{t("monitoring.scope")}</legend>
+          <div className="mt-1 grid h-9 grid-cols-2 rounded-md border border-dock-border bg-dock-bg p-0.5">
+            <button type="button" onClick={() => setScope("interfaces")} aria-pressed={scope === "interfaces"} className={`px-2 text-[10px] ${scope === "interfaces" ? "rounded bg-dock-surface-hover text-dock-text" : "text-dock-text-muted"}`}>{t("monitoring.specificInterface")}</button>
+            <button type="button" onClick={() => setScope("device")} aria-pressed={scope === "device"} className={`px-2 text-[10px] ${scope === "device" ? "rounded bg-dock-surface-hover text-dock-text" : "text-dock-text-muted"}`}>{t("monitoring.entireDevice")}</button>
+          </div>
+        </fieldset>
         <label className="text-[11px] text-dock-text-muted">
           {t("monitoring.sshSession")}
           <select required value={sessionId} onChange={(event) => {
@@ -454,10 +485,10 @@ function MonitorSetup({ sessions, onClose, onCreated }: {
             <option value="cisco-ios">Cisco IOS / IOS-XE</option>
           </select>
         </label>
-        <label className="text-[11px] text-dock-text-muted">
+        {scope === "interfaces" ? <label className="text-[11px] text-dock-text-muted">
           {t("monitoring.interface")}
           <input required value={interfaceName} onChange={(event) => setInterfaceName(event.target.value)} maxLength={64} placeholder="Ethernet15" dir="ltr" spellCheck={false} className="form-input mt-1 w-full font-mono" />
-        </label>
+        </label> : <div className="hidden xl:block" />}
         <label className="text-[11px] text-dock-text-muted">
           {t("monitoring.monitorName")}
           <input value={name} onChange={(event) => setName(event.target.value)} maxLength={100} className="form-input mt-1 w-full" />
@@ -470,11 +501,22 @@ function MonitorSetup({ sessions, onClose, onCreated }: {
         </label>
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="icon-button" title={t("common.cancel")}><X size={15} /></button>
-          <button disabled={submitting || !sessionId || !providerId || !interfaceName.trim()} className="rounded-md bg-dock-accent px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{t("common.create")}</button>
+          <button disabled={submitting || !sessionId || !providerId || (scope === "interfaces" && !interfaceName.trim())} className="rounded-md bg-dock-accent px-3 py-2 text-xs font-medium text-white disabled:opacity-50">{t("common.create")}</button>
         </div>
+        {scope === "device" && <fieldset className="grid grid-cols-2 gap-2 border-t border-dock-border pt-3 md:grid-cols-4 xl:col-span-6">
+          <legend className="px-1 text-[11px] text-dock-text-muted">{t("monitoring.resourceThresholds")}</legend>
+          <ThresholdInput label={t("monitoring.cpuWarning")} value={cpuWarning} onChange={setCpuWarning} />
+          <ThresholdInput label={t("monitoring.cpuCritical")} value={cpuCritical} onChange={setCpuCritical} />
+          <ThresholdInput label={t("monitoring.memoryWarning")} value={memoryWarning} onChange={setMemoryWarning} />
+          <ThresholdInput label={t("monitoring.memoryCritical")} value={memoryCritical} onChange={setMemoryCritical} />
+        </fieldset>}
       </div>
     </form>
   );
+}
+
+function ThresholdInput({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return <label className="text-[10px] text-dock-text-muted">{label}<div className="relative mt-1"><input required type="number" min={0} max={100} step={1} value={value} onChange={(event) => onChange(Number(event.target.value))} className="form-input w-full pe-7 tabular-nums" /><span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-[10px]">%</span></div></label>;
 }
 
 function HealthMetric({ label, value, tone }: { label: string; value: number; tone: "neutral" | "healthy" | "warning" | "critical" }) {
@@ -482,8 +524,9 @@ function HealthMetric({ label, value, tone }: { label: string; value: number; to
   return <div className="bg-dock-surface px-4 py-3"><div className={`text-xl font-semibold tabular-nums ${tones[tone]}`}>{value}</div><div className="text-[11px] text-dock-text-muted">{label}</div></div>;
 }
 
-function Overview({ monitors, selectedId, samples, sampleDetail, onSelect, onRun, onToggle, onIntervalChange, onDelete, onSelectSample }: {
+function Overview({ monitors, incidents, selectedId, samples, sampleDetail, onSelect, onRun, onToggle, onIntervalChange, onDelete, onSelectSample }: {
   monitors: MonitorDefinition[]; selectedId?: string; samples: MonitorSample[];
+  incidents: MonitorIncident[];
   sampleDetail?: MonitorSampleDetail;
   onSelect: (id: string) => void; onRun: (id: string) => Promise<void>;
   onToggle: (monitor: MonitorDefinition) => Promise<void>; onDelete: (monitor: MonitorDefinition) => Promise<void>;
@@ -492,19 +535,63 @@ function Overview({ monitors, selectedId, samples, sampleDetail, onSelect, onRun
 }) {
   const { t } = useTranslation();
   if (monitors.length === 0) return <Empty icon={Activity} text={t("monitoring.noMonitors")} />;
+  const selectedMonitor = monitors.find((monitor) => monitor.id === selectedId);
+  const selectedIncidents = incidents.filter((incident) => incident.monitorId === selectedId);
   return <div className="grid gap-5 xl:grid-cols-[minmax(30rem,1fr)_22rem]">
     <div className="overflow-hidden rounded-md border border-dock-border">
       <table className="w-full text-left text-xs"><thead className="bg-dock-surface text-[10px] uppercase text-dock-text-muted"><tr><th className="px-3 py-2">{t("monitoring.device")}</th><th>{t("monitoring.status")}</th><th>{t("monitoring.lastSample")}</th><th className="w-28" /></tr></thead>
-      <tbody>{monitors.map((monitor) => { const executing = monitor.executionStatus !== "idle"; return <tr key={monitor.id} onClick={() => onSelect(monitor.id)} className={`cursor-pointer border-t border-dock-border ${selectedId === monitor.id ? "bg-dock-accent/5" : "hover:bg-dock-surface"}`}><td className="px-3 py-2.5"><div className="font-medium text-dock-text">{monitor.displayName}</div><div className="text-[10px] text-dock-text-muted">{monitor.sessionName} · {monitor.host} · <span className="font-mono" dir="ltr">{monitor.interfaceName ?? t("monitoring.legacyScope")}</span></div></td><td><div className="flex flex-wrap gap-1"><Status value={monitor.latestStatus ?? "unknown"} />{executing && <Status value={monitor.executionStatus} label={t(`monitoring.execution.${monitor.executionStatus}`)} />}</div></td><td className="text-dock-text-muted"><div>{formatTime(monitor.latestObservedAt)}</div><select aria-label={t("monitoring.intervalFor", { name: monitor.displayName })} value={monitor.intervalSeconds} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); void onIntervalChange(monitor, Number(event.target.value)); }} className="mt-1 h-6 rounded border border-dock-border bg-dock-bg px-1 text-[9px]"><option value={30}>30 sec</option><option value={60}>1 min</option><option value={300}>5 min</option><option value={900}>15 min</option><option value={3600}>1 hour</option></select></td><td><div className="flex justify-end gap-1 pr-2"><button className="icon-button" title={monitor.interfaceName ? (monitor.enabled ? t("monitoring.pause") : t("monitoring.enable")) : t("monitoring.legacyScopeHelp")} disabled={!monitor.interfaceName} onClick={(event) => { event.stopPropagation(); void onToggle(monitor); }}>{monitor.enabled ? <Pause size={13} /> : <Play size={13} />}</button><button className="icon-button" title={t("monitoring.runNow")} disabled={executing || !monitor.enabled || !monitor.interfaceName} onClick={(event) => { event.stopPropagation(); void onRun(monitor.id); }}><RefreshCw size={13} className={executing ? "animate-spin" : ""} /></button><button className="icon-button text-red-400" title={t("common.delete")} onClick={(event) => { event.stopPropagation(); void onDelete(monitor); }}><Trash2 size={13} /></button></div></td></tr>; })}</tbody></table>
+      <tbody>{monitors.map((monitor) => { const executing = monitor.executionStatus !== "idle"; const hasScope = monitor.monitorKind === "device" || Boolean(monitor.interfaceName); return <tr key={monitor.id} onClick={() => onSelect(monitor.id)} className={`cursor-pointer border-t border-dock-border ${selectedId === monitor.id ? "bg-dock-accent/5" : "hover:bg-dock-surface"}`}><td className="px-3 py-2.5"><div className="font-medium text-dock-text">{monitor.displayName}</div><div className="text-[10px] text-dock-text-muted">{monitor.sessionName} · {monitor.host} · <span className={monitor.monitorKind === "interfaces" ? "font-mono" : ""} dir="ltr">{monitor.monitorKind === "device" ? t("monitoring.entireDevice") : monitor.interfaceName ?? t("monitoring.legacyScope")}</span></div></td><td><div className="flex flex-wrap gap-1"><Status value={monitor.latestStatus ?? "unknown"} label={monitor.isStale ? t("monitoring.staleStatus") : undefined} />{executing && <Status value={monitor.executionStatus} label={t(`monitoring.execution.${monitor.executionStatus}`)} />}</div></td><td className="text-dock-text-muted"><div>{formatTime(monitor.latestObservedAt)}</div><select aria-label={t("monitoring.intervalFor", { name: monitor.displayName })} value={monitor.intervalSeconds} onClick={(event) => event.stopPropagation()} onChange={(event) => { event.stopPropagation(); void onIntervalChange(monitor, Number(event.target.value)); }} className="mt-1 h-6 rounded border border-dock-border bg-dock-bg px-1 text-[9px]"><option value={30}>30 sec</option><option value={60}>1 min</option><option value={300}>5 min</option><option value={900}>15 min</option><option value={3600}>1 hour</option></select></td><td><div className="flex justify-end gap-1 pr-2"><button className="icon-button" title={hasScope ? (monitor.enabled ? t("monitoring.pause") : t("monitoring.enable")) : t("monitoring.legacyScopeHelp")} disabled={!hasScope} onClick={(event) => { event.stopPropagation(); void onToggle(monitor); }}>{monitor.enabled ? <Pause size={13} /> : <Play size={13} />}</button><button className="icon-button" title={t("monitoring.runNow")} disabled={executing || !monitor.enabled || !hasScope} onClick={(event) => { event.stopPropagation(); void onRun(monitor.id); }}><RefreshCw size={13} className={executing ? "animate-spin" : ""} /></button><button className="icon-button text-red-400" title={t("common.delete")} onClick={(event) => { event.stopPropagation(); void onDelete(monitor); }}><Trash2 size={13} /></button></div></td></tr>; })}</tbody></table>
     </div>
-    <div><h2 className="mb-3 text-xs font-medium text-dock-text">{t("monitoring.recentHealth")}</h2><History samples={samples} onSelect={onSelectSample} />{sampleDetail && <SampleOutput output={sampleDetail.rawOutput ?? sampleDetail.sample.error ?? t("monitoring.noRawOutput")} />}</div>
+    <div>{selectedMonitor?.monitorKind === "device" && <DeviceHealthSummary samples={samples} detail={sampleDetail?.device} incidents={selectedIncidents} />}<h2 className="mb-3 text-xs font-medium text-dock-text">{t("monitoring.recentHealth")}</h2><History samples={samples} onSelect={onSelectSample} />{sampleDetail && <SampleOutput output={sampleDetail.rawOutput ?? sampleDetail.sample.error ?? t("monitoring.noRawOutput")} />}</div>
   </div>;
+}
+
+function DeviceHealthSummary({ samples, detail, incidents }: { samples: MonitorSample[]; detail?: NonNullable<MonitorSampleDetail["device"]>; incidents: MonitorIncident[] }) {
+  const { t } = useTranslation();
+  const latest = samples[0];
+  const lastSuccessful = samples.find((sample) => sample.status !== "failed");
+  const sensors = detail?.sensors ?? [];
+  const openIncidents = incidents.filter((incident) => incident.state !== "resolved").length;
+  const sensorStatus = (type: "temperature" | "fan" | "power_supply") => {
+    const matching = sensors.filter((sensor) => sensor.sensorType === type);
+    if (matching.some((sensor) => sensor.status === "critical")) return "critical";
+    if (matching.some((sensor) => sensor.status === "warning")) return "warning";
+    if (matching.some((sensor) => sensor.status === "healthy")) return "healthy";
+    return "unknown";
+  };
+  return <section className="mb-5 border-y border-dock-border py-3">
+    <div className="mb-3 flex items-center justify-between"><h2 className="text-xs font-medium text-dock-text">{t("monitoring.deviceOverview")}</h2><Status value={latest?.status ?? "unknown"} /></div>
+    <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-[10px] sm:grid-cols-3">
+      <DeviceDatum label={t("monitoring.reachability")} value={detail?.reachabilityStatus ?? "unknown"} status={detail ? "healthy" : "unknown"} />
+      <DeviceDatum label={t("monitoring.temperature")} value={sensorStatus("temperature")} status={sensorStatus("temperature")} />
+      <DeviceDatum label={t("monitoring.fans")} value={sensorStatus("fan")} status={sensorStatus("fan")} />
+      <DeviceDatum label={t("monitoring.powerSupplies")} value={sensorStatus("power_supply")} status={sensorStatus("power_supply")} />
+      <DeviceDatum label={t("monitoring.uptime")} value={formatDuration(detail?.uptimeSeconds ?? latest?.summary.uptimeSeconds)} />
+      <DeviceDatum label={t("monitoring.lastSuccessfulCheck")} value={formatTime(lastSuccessful?.observedAt)} status={lastSuccessful ? "healthy" : "unknown"} />
+      <DeviceDatum label={t("monitoring.incidentsSummary")} value={`${openIncidents} / ${incidents.length}`} status={openIncidents > 0 ? "warning" : "healthy"} />
+    </div>
+    <div className="mt-3 grid grid-cols-2 gap-3">
+      <ResourceTrend label={t("monitoring.cpu")} samples={samples} metric="cpuPercent" />
+      <ResourceTrend label={t("monitoring.memory")} samples={samples} metric="memoryPercent" />
+    </div>
+    {detail?.unavailableMetrics.length ? <p className="mt-2 text-[9px] text-dock-text-muted">{t("monitoring.unavailableMetrics")}: {detail.unavailableMetrics.join(", ")}</p> : null}
+  </section>;
+}
+
+function DeviceDatum({ label, value, status }: { label: string; value: string; status?: string }) {
+  return <div className="min-w-0"><div className="text-dock-text-muted">{label}</div><div className="mt-0.5 flex items-center gap-1 truncate text-dock-text-secondary">{status && <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${statusDot(status)}`} />}{value}</div></div>;
+}
+
+function ResourceTrend({ label, samples, metric }: { label: string; samples: MonitorSample[]; metric: "cpuPercent" | "memoryPercent" }) {
+  const values = samples.slice(0, 16).reverse().map((sample) => sample.summary[metric]);
+  const latest = values.slice().reverse().find((value) => value !== undefined);
+  return <div><div className="mb-1 flex justify-between text-[9px] text-dock-text-muted"><span>{label}</span><span className="tabular-nums">{latest === undefined ? "—" : `${latest.toFixed(1)}%`}</span></div><div className="flex h-8 items-end gap-px border-b border-dock-border">{values.map((value, index) => <span key={`${index}-${value}`} className={`min-w-0 flex-1 ${value === undefined ? "bg-dock-border" : value >= 90 ? "bg-red-400" : value >= 80 ? "bg-amber-400" : "bg-emerald-400"}`} style={{ height: `${value === undefined ? 4 : Math.max(4, Math.min(100, value))}%` }} />)}</div></div>;
 }
 
 function History({ samples, onSelect }: { samples: MonitorSample[]; onSelect: (sampleId: number) => Promise<void> }) {
   const { t } = useTranslation();
   if (samples.length === 0) return <Empty icon={Activity} text={t("monitoring.noSamples")} />;
-  return <div className="space-y-1">{samples.slice(0, 16).map((sample) => <button type="button" key={sample.id} title={t("monitoring.viewSample")} onClick={() => void onSelect(sample.id)} className="grid w-full grid-cols-[5rem_1fr_auto] items-center gap-2 py-1.5 text-start hover:bg-dock-surface"><span className="text-[10px] text-dock-text-muted">{formatTime(sample.observedAt)}</span><div><div className="h-1.5 overflow-hidden rounded-sm bg-dock-border"><div className={`h-full ${statusBar(sample.status)}`} style={{ width: `${Math.max(8, 100 - (sample.summary.downCount ?? 0) * 10)}%` }} /></div><div className="mt-1 text-[9px] text-dock-text-muted">{sample.summary.errorCount ?? 0} {t("monitoring.errors")} · {sample.summary.logCount ?? 0} {t("monitoring.logs")}</div></div><Status value={sample.status} /></button>)}</div>;
+  return <div className="space-y-1">{samples.slice(0, 16).map((sample) => <button type="button" key={sample.id} title={t("monitoring.viewSample")} onClick={() => void onSelect(sample.id)} className="grid w-full grid-cols-[5rem_1fr_auto] items-center gap-2 py-1.5 text-start hover:bg-dock-surface"><span className="text-[10px] text-dock-text-muted">{formatTime(sample.observedAt)}</span><div><div className="h-1.5 overflow-hidden rounded-sm bg-dock-border"><div className={`h-full ${statusBar(sample.status)}`} style={{ width: `${Math.max(8, 100 - (sample.summary.downCount ?? 0) * 10)}%` }} /></div><div className="mt-1 text-[9px] text-dock-text-muted">{sample.summary.cpuPercent !== undefined ? `${t("monitoring.cpu")} ${sample.summary.cpuPercent.toFixed(1)}% · ${t("monitoring.memory")} ${sample.summary.memoryPercent?.toFixed(1) ?? "—"}%` : `${sample.summary.errorCount ?? 0} ${t("monitoring.errors")} · ${sample.summary.logCount ?? 0} ${t("monitoring.logs")}`}</div></div><Status value={sample.status} /></button>)}</div>;
 }
 
 function Incidents({ incidents, monitorNames, onAcknowledge, onUnacknowledge }: { incidents: MonitorIncident[]; monitorNames: Map<string, string>; onAcknowledge: (id: string) => Promise<void>; onUnacknowledge: (id: string) => Promise<void> }) {
@@ -546,6 +633,8 @@ function Diff({ label, values, tone }: { label: string; values: string[]; tone: 
 function Empty({ icon: Icon, text }: { icon: typeof Activity; text: string }) { return <div className="py-14 text-center text-dock-text-muted"><Icon size={24} className="mx-auto mb-2 opacity-40" /><p className="text-xs">{text}</p></div>; }
 function Status({ value, label = value }: { value: string; label?: string }) { const classes: Record<string, string> = { healthy: "bg-emerald-500/10 text-emerald-400", warning: "bg-amber-500/10 text-amber-400", critical: "bg-red-500/10 text-red-400", failed: "bg-red-500/10 text-red-400", open: "bg-red-500/10 text-red-400", acknowledged: "bg-amber-500/10 text-amber-400", queued: "bg-sky-500/10 text-sky-400", running: "bg-sky-500/10 text-sky-400", resolved: "bg-dock-border text-dock-text-muted", unknown: "bg-dock-border text-dock-text-muted" }; return <span className={`inline-flex rounded px-1.5 py-0.5 text-[9px] font-medium uppercase ${classes[value] ?? classes.unknown}`}>{label}</span>; }
 function statusBar(status: MonitorSample["status"]) { return status === "healthy" ? "bg-emerald-400" : status === "warning" ? "bg-amber-400" : status === "unknown" ? "bg-dock-text-muted" : "bg-red-400"; }
+function statusDot(status: string) { return status === "healthy" || status === "reachable" ? "bg-emerald-400" : status === "warning" ? "bg-amber-400" : status === "critical" || status === "unreachable" ? "bg-red-400" : "bg-dock-text-muted"; }
+function formatDuration(seconds?: number) { if (seconds === undefined) return "—"; const days = Math.floor(seconds / 86_400); const hours = Math.floor((seconds % 86_400) / 3_600); const minutes = Math.floor((seconds % 3_600) / 60); return days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`; }
 function formatTime(value?: string) { return value ? new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" }).format(new Date(value)) : "—"; }
 function isActiveMaintenance(marker: MaintenanceMarker) { const now = Date.now(); return new Date(marker.startsAt).getTime() <= now && new Date(marker.endsAt).getTime() >= now; }
 function inferMonitorProvider(session?: ReturnType<typeof useSessionStore.getState>["sessions"][number]): NetworkMonitorProviderId | "" {

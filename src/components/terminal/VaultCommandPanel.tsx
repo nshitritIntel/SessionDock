@@ -7,6 +7,7 @@ import { useToastStore } from "../../stores/toastStore";
 interface VaultCommandPanelProps {
   tabId: string;
   onClose: () => void;
+  inline?: boolean;
 }
 
 interface VaultCommandInspection {
@@ -21,7 +22,7 @@ interface VaultCommandResult {
   error?: string;
 }
 
-export function VaultCommandPanel({ tabId, onClose }: VaultCommandPanelProps) {
+export function VaultCommandPanel({ tabId, onClose, inline = false }: VaultCommandPanelProps) {
   const { t } = useTranslation();
   const addToast = useToastStore((state) => state.addToast);
   const [template, setTemplate] = useState("");
@@ -71,6 +72,53 @@ export function VaultCommandPanel({ tabId, onClose }: VaultCommandPanelProps) {
     }
   };
 
+  const updateTemplate = (value: string) => {
+    setTemplate(value);
+    setInspection(undefined);
+    setAcknowledgedExposure(false);
+    setError(undefined);
+  };
+  if (inline) {
+    return (
+      <section className="flex-shrink-0 border-b border-dock-border bg-dock-sidebar px-2 py-2" aria-label={t("vaultCommand.title")}>
+        <div className="flex items-center gap-2">
+          <KeyRound size={13} className="flex-shrink-0 text-dock-accent" />
+          <label className="sr-only" htmlFor={`vault-command-inline-${tabId}`}>{t("vaultCommand.template")}</label>
+          <input
+            id={`vault-command-inline-${tabId}`}
+            value={template}
+            onChange={(event) => updateTemplate(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !inspection && template.trim() && !loading) void inspect();
+            }}
+            maxLength={8192}
+            dir="ltr"
+            autoFocus
+            placeholder="ipmitool -U $(vault lab.username) -P $(vault lab.password) fru"
+            className="h-7 min-w-0 flex-1 rounded border border-dock-border bg-dock-bg px-2 font-mono text-[10px] text-dock-text outline-none focus:border-dock-accent"
+          />
+          {!inspection ? (
+            <button type="button" onClick={() => void inspect()} disabled={!template.trim() || loading} className="h-7 rounded border border-dock-border px-2 text-[10px] font-medium text-dock-text hover:bg-dock-surface-hover disabled:opacity-40">
+              {loading ? t("vaultCommand.inspecting") : t("vaultCommand.review")}
+            </button>
+          ) : (
+            <button type="button" onClick={() => void execute()} disabled={loading || (inspection.usesPassword && !acknowledgedExposure)} className="flex h-7 items-center gap-1 rounded bg-dock-accent px-2 text-[10px] font-semibold text-white disabled:opacity-40">
+              <Play size={11} />{loading ? t("vaultCommand.executing") : t("vaultCommand.execute")}
+            </button>
+          )}
+          <button type="button" onClick={onClose} className="p-1 text-dock-text-muted hover:text-dock-text" title={t("vaultCommand.close")} aria-label={t("vaultCommand.close")}><X size={13} /></button>
+        </div>
+        {inspection?.usesPassword && (
+          <label className="mt-2 flex items-start gap-2 text-[10px] leading-4 text-amber-300">
+            <input type="checkbox" checked={acknowledgedExposure} onChange={(event) => setAcknowledgedExposure(event.target.checked)} className="mt-0.5 accent-dock-accent" />
+            <span><ShieldAlert size={12} className="me-1 inline" />{t("vaultCommand.remoteExposureWarning")}</span>
+          </label>
+        )}
+        {inspection && !inspection.usesPassword && <p className="mt-1 text-[9px] text-dock-text-muted">{t("vaultCommand.referenceCount", { count: inspection.referenceCount })}</p>}
+        {error && <div role="alert" className="mt-2 border border-red-500/30 bg-red-500/10 px-2 py-1.5 text-[10px] text-red-400 break-words">{error}</div>}
+      </section>
+    );
+  }
   return (
     <aside className="flex h-full w-[420px] min-w-[340px] max-w-[55vw] flex-col border-s border-dock-border bg-dock-sidebar" aria-label={t("vaultCommand.title")}>
       <div className="flex h-9 flex-shrink-0 items-center gap-1 border-b border-dock-border px-2">
@@ -84,12 +132,7 @@ export function VaultCommandPanel({ tabId, onClose }: VaultCommandPanelProps) {
         <textarea
           id={`vault-command-${tabId}`}
           value={template}
-          onChange={(event) => {
-            setTemplate(event.target.value);
-            setInspection(undefined);
-            setAcknowledgedExposure(false);
-            setError(undefined);
-          }}
+          onChange={(event) => updateTemplate(event.target.value)}
           maxLength={8192}
           rows={5}
           dir="ltr"

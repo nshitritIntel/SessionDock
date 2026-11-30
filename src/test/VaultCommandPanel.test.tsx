@@ -56,4 +56,25 @@ describe("VaultCommandPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Credential profile was not found");
     expect(mocks.invoke).toHaveBeenCalledTimes(1);
   });
+
+  it("uses the same protected execution flow in the inline terminal composer", async () => {
+    mocks.invoke.mockImplementation(async (command: string) => command === "inspect_vault_command"
+      ? { referenceCount: 1, usesPassword: false }
+      : { status: "completed", exitCode: 0, truncated: false });
+    render(<VaultCommandPanel tabId="tab-2" onClose={vi.fn()} inline />);
+
+    fireEvent.change(screen.getByLabelText("vaultCommand.template"), {
+      target: { value: "tool --user $(vault lab.username)" },
+    });
+    fireEvent.keyDown(screen.getByLabelText("vaultCommand.template"), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("button", { name: "vaultCommand.execute" }));
+
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith("execute_vault_command", {
+      request: {
+        tabId: "tab-2",
+        template: "tool --user $(vault lab.username)",
+        acknowledgeRemoteArgumentExposure: false,
+      },
+    }));
+  });
 });

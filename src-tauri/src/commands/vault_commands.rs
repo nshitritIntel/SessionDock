@@ -101,8 +101,7 @@ fn parse_references(template: &str) -> Result<Vec<VaultReference>, AppError> {
     let mut references = Vec::new();
     let mut cursor = 0;
 
-    while let Some(relative_start) = template[cursor..].find(VAULT_PREFIX) {
-        let start = cursor + relative_start;
+    while let Some(start) = find_next_reference(template, cursor)? {
         let content_start = start + VAULT_PREFIX.len();
         let (credential_name, field_start) = if template.as_bytes().get(content_start)
             == Some(&b'"')
@@ -181,6 +180,40 @@ fn parse_references(template: &str) -> Result<Vec<VaultReference>, AppError> {
         ));
     }
     Ok(references)
+}
+
+fn find_next_reference(template: &str, cursor: usize) -> Result<Option<usize>, AppError> {
+    let bytes = template.as_bytes();
+    let mut index = cursor;
+    let mut quote = None;
+    while index < bytes.len() {
+        match (quote, bytes[index]) {
+            (Some(b'\''), b'\'') | (Some(b'"'), b'"') => {
+                quote = None;
+                index += 1;
+            }
+            (Some(b'\''), _) => index += 1,
+            (Some(b'"'), b'\\') => index = (index + 2).min(bytes.len()),
+            (Some(b'"'), _) if template[index..].starts_with(VAULT_PREFIX) => {
+                return Err(AppError::Validation(
+                    "Vault references must not be placed inside double quotes; SessionDock quotes resolved values safely"
+                        .into(),
+                ));
+            }
+            (Some(b'"'), _) => index += 1,
+            (None, b'\\') => index = (index + 2).min(bytes.len()),
+            (None, b'\'' | b'"') => {
+                quote = Some(bytes[index]);
+                index += 1;
+            }
+            (None, _) if template[index..].starts_with(VAULT_PREFIX) => {
+                return Ok(Some(index));
+            }
+            (None, _) => index += 1,
+            _ => unreachable!(),
+        }
+    }
+    Ok(None)
 }
 
 fn push_shell_quoted(destination: &mut String, value: &str) {
@@ -298,12 +331,18 @@ pub async fn execute_vault_command(
     let resolved = resolve_command(&request.template, |name, field| {
         let (username, vault_reference) = credential_metadata(&db, name)?;
         match field {
+            VaultField::Username if username.is_empty() => Err(AppError::CredentialVault(format!(
+                "Credential profile '{name}' has no saved username"
+            ))),
             VaultField::Username => Ok(username),
-            VaultField::Password => vault.get_secret(&vault_reference)?.ok_or_else(|| {
-                AppError::CredentialVault(format!(
-                    "Credential profile '{name}' has no saved password"
-                ))
-            }),
+            VaultField::Password => vault
+                .get_secret(&vault_reference)?
+                .filter(|password| !password.is_empty())
+                .ok_or_else(|| {
+                    AppError::CredentialVault(format!(
+                        "Credential profile '{name}' has no saved password"
+                    ))
+                }),
         }
     })?;
 
@@ -384,6 +423,26 @@ mod tests {
         assert!(inspect_vault_command("tool $(vault profile.token)".into()).is_err());
         assert!(inspect_vault_command("tool $(vault bad name.password)".into()).is_err());
         assert!(inspect_vault_command("tool $(vault profile.password".into()).is_err());
+    }
+
+    #[test]
+    fn distinguishes_literal_and_ambiguous_shell_contexts() {
+        let resolved = resolve_command(
+            r#"printf '%s' '$(vault literal.password)' \$(vault escaped.password); tool $(vault active.username)"#,
+            |name, field| match (name, field) {
+                ("active", VaultField::Username) => Ok("operator".into()),
+                _ => Err(AppError::NotFound("Unexpected literal reference".into())),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            resolved.command,
+            r#"printf '%s' '$(vault literal.password)' \$(vault escaped.password); tool 'operator'"#
+        );
+        assert!(inspect_vault_command(r#"tool "$(vault active.username)""#.into()).is_err());
+        assert!(
+            inspect_vault_command("echo $(date); tool $(vault active.username)".into()).is_ok()
+        );
     }
 
     #[test]

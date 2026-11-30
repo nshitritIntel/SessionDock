@@ -167,13 +167,20 @@ export async function restartMonitorWorkerAfterUpdateFailure(): Promise<void> {
 
 export type NetworkMonitorProviderId = "arista-eos" | "cisco-ios";
 
+export interface DeviceMonitorThresholds {
+  cpuWarningPercent: number;
+  cpuCriticalPercent: number;
+  memoryWarningPercent: number;
+  memoryCriticalPercent: number;
+}
+
 export interface MonitorDefinition {
   id: string;
   sessionId: string;
   sessionName: string;
   host: string;
   providerId: NetworkMonitorProviderId;
-  monitorKind: "interfaces";
+  monitorKind: "interfaces" | "device";
   interfaceName?: string;
   displayName: string;
   intervalSeconds: number;
@@ -182,9 +189,11 @@ export interface MonitorDefinition {
   executionStatus: "idle" | "queued" | "running";
   latestStatus?: "healthy" | "warning" | "critical" | "unknown" | "failed";
   latestObservedAt?: string;
+  isStale: boolean;
   openIncidentCount: number;
   createdAt: string;
   updatedAt: string;
+  thresholds: DeviceMonitorThresholds;
 }
 
 export interface MonitorSample {
@@ -193,7 +202,19 @@ export interface MonitorSample {
   observedAt: string;
   status: "healthy" | "warning" | "critical" | "unknown" | "failed";
   durationMs: number;
-  summary: { interfaceCount?: number; downCount?: number; errorCount?: number; logCount?: number };
+  summary: {
+    interfaceCount?: number;
+    downCount?: number;
+    errorCount?: number;
+    logCount?: number;
+    cpuPercent?: number;
+    memoryPercent?: number;
+    uptimeSeconds?: number;
+    environmentStatus?: "healthy" | "warning" | "critical" | "unknown";
+    sensorCount?: number;
+    rebootDetected?: boolean;
+    unavailableMetrics?: string[];
+  };
   error?: string;
 }
 
@@ -208,6 +229,27 @@ export interface MonitorSampleDetail {
     inputDiscards?: number;
     outputDiscards?: number;
   }>;
+  device?: {
+    reachabilityStatus: string;
+    cpuPercent?: number;
+    memoryPercent?: number;
+    memoryUsedBytes?: number;
+    memoryAvailableBytes?: number;
+    uptimeSeconds?: number;
+    environmentStatus: "healthy" | "warning" | "critical" | "unknown";
+    rebootDetected: boolean;
+    unavailableMetrics: string[];
+    sensors: Array<{
+      sensorType: "temperature" | "fan" | "power_supply";
+      name: string;
+      status: "healthy" | "warning" | "critical" | "unknown";
+      currentValue?: number;
+      unit?: string;
+      warningThreshold?: number;
+      criticalThreshold?: number;
+      details: unknown;
+    }>;
+  };
   rawOutput?: string;
 }
 
@@ -253,11 +295,12 @@ export interface MaintenanceMarker {
 export async function createMonitorDefinition(request: {
   sessionId: string;
   providerId: NetworkMonitorProviderId;
-  monitorKind: "interfaces";
-  interfaceName: string;
+  monitorKind: "interfaces" | "device";
+  interfaceName?: string;
   displayName: string;
   intervalSeconds: number;
   retentionHours: number;
+  thresholds?: DeviceMonitorThresholds;
 }): Promise<MonitorDefinition> {
   return nativeInvoke("create_monitor_definition", { request });
 }

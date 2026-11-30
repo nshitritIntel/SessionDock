@@ -170,24 +170,3 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft=false
-
-  retain:
-    needs: publish
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: master
-      - name: Retain current and previous releases
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          ./scripts/retain-releases.ps1 -Repository ${{ github.repository }}
-          git add --all --force release
-          if (-not (git diff --cached --quiet)) {
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Retain release backups for ${{ github.ref_name }}"
-            git push origin master
-          }
