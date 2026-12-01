@@ -1,6 +1,8 @@
 name: SessionDock Dev Build
 
 on:
+  push:
+    branches: [develop]
   workflow_dispatch:
     inputs:
       version:
@@ -18,25 +20,45 @@ permissions:
   contents: read
 
 concurrency:
-  group: dev-build-${{ github.ref }}-${{ inputs.version }}
+  group: dev-build-${{ github.ref }}-${{ inputs.version || 'push' }}
   cancel-in-progress: true
 
 jobs:
   validate-input:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve-version.outputs.version }}
     steps:
-      - name: Validate development version
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+
+      - name: Resolve development version
+        id: resolve-version
         env:
-          DEV_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          REQUESTED_VERSION: ${{ inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
         shell: bash
         run: |
+          if test "$EVENT_NAME" = 'push'; then
+            DEV_VERSION="$(node -p "require('./package.json').version")-dev.$RUN_NUMBER"
+          else
+            DEV_VERSION="$REQUESTED_VERSION"
+          fi
           [[ "$DEV_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+$ ]] || {
             echo "Version must use MAJOR.MINOR.PATCH-dev.N or MAJOR.MINOR.PATCH-rc.N." >&2
             exit 1
           }
+          echo "version=$DEV_VERSION" >> "$GITHUB_OUTPUT"
 
   windows:
-    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
     needs: validate-input
     runs-on: windows-latest
     steps:
@@ -65,7 +87,7 @@ jobs:
       - name: Set development package version
         shell: pwsh
         env:
-          DEV_VERSION: ${{ inputs.version }}
+          DEV_VERSION: ${{ needs.validate-input.outputs.version }}
         run: |
           $configPath = 'src-tauri/tauri.dev.conf.json'
           $config = Get-Content $configPath -Raw | ConvertFrom-Json
@@ -101,13 +123,13 @@ jobs:
       - name: Upload Windows Dev installer
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: SessionDock-${{ inputs.version }}-Windows-x64
+          name: SessionDock-${{ needs.validate-input.outputs.version }}-Windows-x64
           path: src-tauri/target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
           retention-days: 14
 
   macos:
-    if: inputs.platform == 'all' || inputs.platform == 'macos'
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
     needs: validate-input
     runs-on: macos-14
     steps:
@@ -137,7 +159,7 @@ jobs:
 
       - name: Set development package version
         env:
-          DEV_VERSION: ${{ inputs.version }}
+          DEV_VERSION: ${{ needs.validate-input.outputs.version }}
         shell: bash
         run: |
           node -e "const fs=require('fs');const p='src-tauri/tauri.dev.conf.json';const c=JSON.parse(fs.readFileSync(p));c.version=process.env.DEV_VERSION;fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n')"
@@ -148,7 +170,7 @@ jobs:
       - name: Upload macOS Dev bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: SessionDock-${{ inputs.version }}-macOS-universal
+          name: SessionDock-${{ needs.validate-input.outputs.version }}-macOS-universal
           path: |
             src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
