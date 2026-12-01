@@ -14,9 +14,9 @@ on:
       platform:
         description: Platforms to package
         required: true
-        default: all
+        default: windows
         type: choice
-        options: [all, windows, macos]
+        options: [windows, macos, all]
 
 permissions:
   contents: read
@@ -86,16 +86,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Set development package version
-        shell: pwsh
-        env:
-          DEV_VERSION: ${{ needs.validate-input.outputs.version }}
-        run: |
-          $configPath = 'src-tauri/tauri.dev.conf.json'
-          $config = Get-Content $configPath -Raw | ConvertFrom-Json
-          $config | Add-Member -NotePropertyName version -NotePropertyValue $env:DEV_VERSION -Force
-          $config | ConvertTo-Json -Depth 20 | Set-Content $configPath
-
       - name: Verify Stable and Dev isolation
         shell: pwsh
         run: ./scripts/verify-edition-config.ps1
@@ -131,7 +121,7 @@ jobs:
           retention-days: 14
 
   macos:
-    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: validate-input
     runs-on: macos-15
     steps:
@@ -158,13 +148,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Set development package version
-        env:
-          DEV_VERSION: ${{ needs.validate-input.outputs.version }}
-        shell: bash
-        run: |
-          node -e "const fs=require('fs');const p='src-tauri/tauri.dev.conf.json';const c=JSON.parse(fs.readFileSync(p));c.version=process.env.DEV_VERSION;fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n')"
 
       - name: Build unsigned universal SessionDock Dev
         run: npm run tauri:build:dev -- --target universal-apple-darwin --bundles app,dmg
