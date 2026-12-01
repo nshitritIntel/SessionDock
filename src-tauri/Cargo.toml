@@ -1,6 +1,6 @@
 [package]
 name = "sessiondock"
-version = "2.1.1"
+version = "2.1.2"
 description = "Terminal Session Manager"
 authors = ["SessionDock Contributors"]
 edition = "2021"

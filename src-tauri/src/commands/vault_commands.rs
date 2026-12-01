@@ -312,6 +312,26 @@ fn redact_secrets(output: &mut String, secrets: &[String]) {
     }
 }
 
+fn prepare_terminal_output(output: &mut String, secrets: &[String]) {
+    redact_secrets(output, secrets);
+    if !output.contains('\n') {
+        return;
+    }
+
+    let mut formatted = String::with_capacity(output.len());
+    for line in output.split_inclusive('\n') {
+        match line.strip_suffix('\n') {
+            Some(text) if !text.ends_with('\r') => {
+                formatted.push_str(text);
+                formatted.push_str("\r\n");
+            }
+            _ => formatted.push_str(line),
+        }
+    }
+    output.zeroize();
+    *output = formatted;
+}
+
 #[tauri::command]
 pub async fn execute_vault_command(
     app: AppHandle,
@@ -349,8 +369,8 @@ pub async fn execute_vault_command(
     let session = authenticated_ssh_session(&ssh_manager, &request.tab_id).await?;
     let cancelled = AtomicBool::new(false);
     let mut output = execute_bounded_ssh_command(&session, &resolved.command, &cancelled).await;
-    redact_secrets(&mut output.stdout, &resolved.secrets);
-    redact_secrets(&mut output.stderr, &resolved.secrets);
+    prepare_terminal_output(&mut output.stdout, &resolved.secrets);
+    prepare_terminal_output(&mut output.stderr, &resolved.secrets);
     drop(resolved);
 
     let event_name = format!("terminal-data-{}", request.tab_id);
@@ -382,7 +402,7 @@ pub async fn execute_vault_command(
 
 #[cfg(test)]
 mod tests {
-    use super::{inspect_vault_command, redact_secrets, resolve_command, VaultField};
+    use super::{inspect_vault_command, prepare_terminal_output, resolve_command, VaultField};
     use crate::error::AppError;
 
     #[test]
@@ -448,7 +468,18 @@ mod tests {
     #[test]
     fn redacts_every_resolved_password_from_remote_output() {
         let mut output = "password=secret and secret again".to_string();
-        redact_secrets(&mut output, &["secret".into()]);
+        prepare_terminal_output(&mut output, &["secret".into()]);
         assert_eq!(output, "password=[REDACTED] and [REDACTED] again");
+    }
+
+    #[test]
+    fn converts_bare_line_feeds_for_terminal_display_after_redaction() {
+        let mut output =
+            "\x1b[32mDevice\x1b[0m\n\n  Board: test\r\n50%\r100%\nkey=sample\nsecret".to_string();
+        prepare_terminal_output(&mut output, &["sample\nsecret".into()]);
+        assert_eq!(
+            output,
+            "\x1b[32mDevice\x1b[0m\r\n\r\n  Board: test\r\n50%\r100%\r\nkey=[REDACTED]"
+        );
     }
 }
