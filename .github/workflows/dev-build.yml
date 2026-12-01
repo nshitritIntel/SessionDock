@@ -1,0 +1,156 @@
+name: SessionDock Dev Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Dev or RC version, for example 2.2.0-dev.1
+        required: true
+        type: string
+      platform:
+        description: Platforms to package
+        required: true
+        default: all
+        type: choice
+        options: [all, windows, macos]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-build-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: true
+
+jobs:
+  validate-input:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate development version
+        env:
+          DEV_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          [[ "$DEV_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+$ ]] || {
+            echo "Version must use MAJOR.MINOR.PATCH-dev.N or MAJOR.MINOR.PATCH-rc.N." >&2
+            exit 1
+          }
+
+  windows:
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    needs: validate-input
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: src-tauri
+          key: dev-x86_64-pc-windows-msvc
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set development package version
+        shell: pwsh
+        env:
+          DEV_VERSION: ${{ inputs.version }}
+        run: |
+          $configPath = 'src-tauri/tauri.dev.conf.json'
+          $config = Get-Content $configPath -Raw | ConvertFrom-Json
+          $config | Add-Member -NotePropertyName version -NotePropertyValue $env:DEV_VERSION -Force
+          $config | ConvertTo-Json -Depth 20 | Set-Content $configPath
+
+      - name: Verify Stable and Dev isolation
+        shell: pwsh
+        run: ./scripts/verify-edition-config.ps1
+
+      - name: Validate frontend and Rust
+        shell: pwsh
+        run: |
+          npx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run lint
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features dev-edition
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features dev-edition -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Audit npm dependencies
+        run: npm run audit:security
+
+      - name: Build SessionDock Dev for Windows
+        run: npm run tauri:build:dev -- --bundles nsis
+
+      - name: Upload Windows Dev installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SessionDock-${{ inputs.version }}-Windows-x64
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  macos:
+    if: inputs.platform == 'all' || inputs.platform == 'macos'
+    needs: validate-input
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: src-tauri
+          key: dev-universal-apple-darwin
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Set development package version
+        env:
+          DEV_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const p='src-tauri/tauri.dev.conf.json';const c=JSON.parse(fs.readFileSync(p));c.version=process.env.DEV_VERSION;fs.writeFileSync(p,JSON.stringify(c,null,2)+'\n')"
+
+      - name: Build unsigned universal SessionDock Dev
+        run: npm run tauri:build:dev -- --target universal-apple-darwin --bundles app,dmg
+
+      - name: Upload macOS Dev bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SessionDock-${{ inputs.version }}-macOS-universal
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14

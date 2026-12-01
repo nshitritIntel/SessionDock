@@ -17,6 +17,7 @@ import type { CreateSessionRequest, CreateFolderRequest, Session } from "./types
 import { safePersistedBmcUrl } from "./utils/bmcUrl";
 import { useSettingsStore } from "./stores/settingsStore";
 import i18n from "./i18n";
+import { isDevEdition } from "./config/edition";
 
 function App() {
   const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
@@ -377,7 +378,7 @@ function App() {
       )}
 
       <ToastContainer />
-      <UpdateNotification />
+      {!isDevEdition && <UpdateNotification />}
     </div>
   );
 }

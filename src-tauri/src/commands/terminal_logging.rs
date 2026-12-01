@@ -14,6 +14,12 @@ use crate::error::AppError;
 const MAX_DIRECTORY_LEN: usize = 4_096;
 const LOG_BUFFER_CHUNKS: usize = 256;
 
+#[cfg(not(feature = "dev-edition"))]
+const LOG_FILE_PREFIX: &str = "sessiondock";
+
+#[cfg(feature = "dev-edition")]
+const LOG_FILE_PREFIX: &str = "sessiondock-dev";
+
 #[derive(Clone)]
 pub struct TerminalLogManager {
     active: Arc<Mutex<HashMap<String, ActiveTerminalLog>>>,
@@ -182,7 +188,7 @@ fn next_log_path(directory: &Path, tab_id: &str) -> PathBuf {
     let timestamp = chrono::Utc::now().format("%Y%m%d-%H%M%S-%3f");
     let pane = &tab_id[..tab_id.len().min(8)];
     let unique = &uuid::Uuid::new_v4().simple().to_string()[..8];
-    directory.join(format!("sessiondock-{timestamp}-{pane}-{unique}.log"))
+    directory.join(format!("{LOG_FILE_PREFIX}-{timestamp}-{pane}-{unique}.log"))
 }
 
 fn open_log_file(path: &Path) -> Result<std::fs::File, AppError> {
@@ -230,7 +236,7 @@ pub async fn get_terminal_logging_status(
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_directory, TerminalLogManager};
+    use super::{validate_directory, TerminalLogManager, LOG_FILE_PREFIX};
 
     fn temporary_directory() -> std::path::PathBuf {
         let path =
@@ -265,8 +271,16 @@ mod tests {
             .file_name()
             .unwrap()
             .to_string_lossy()
-            .starts_with("sessiondock-"));
+            .starts_with(&format!("{LOG_FILE_PREFIX}-")));
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn log_file_prefix_matches_edition() {
+        #[cfg(not(feature = "dev-edition"))]
+        assert_eq!(LOG_FILE_PREFIX, "sessiondock");
+        #[cfg(feature = "dev-edition")]
+        assert_eq!(LOG_FILE_PREFIX, "sessiondock-dev");
     }
 
     #[test]

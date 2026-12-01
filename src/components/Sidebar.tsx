@@ -10,6 +10,7 @@ import { useTransferStore } from "../stores/transferStore";
 import { useTunnelStore } from "../stores/tunnelStore";
 import { useDiagnosticStore } from "../stores/diagnosticStore";
 import { createCsvExport, createSafeExport, saveTextFile } from "../utils/importExport";
+import { appDisplayName, isDevEdition } from "../config/edition";
 import {
   Home,
   List,
@@ -136,8 +137,13 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
       <div className="flex items-center gap-2.5 px-4 h-12 border-b border-dock-border flex-shrink-0">
         <img src="/icon-32.png" alt="" aria-hidden="true" width="20" height="20" className="w-5 h-5" />
         <span className="text-[13px] font-semibold text-dock-text tracking-tight">
-          SessionDock
+          {appDisplayName}
         </span>
+        {isDevEdition && (
+          <span className="border border-amber-400/60 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+            DEV
+          </span>
+        )}
       </div>
 
       {/* Search trigger */}

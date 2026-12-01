@@ -18,6 +18,7 @@ import { decryptBackup, encryptBackup } from "../../utils/encryptedBackup";
 import { safePersistedBmcUrl } from "../../utils/bmcUrl";
 import { nativeInvoke } from "../../api/native";
 import type { CreateSessionRequest, Session } from "../../types";
+import { appDisplayName, isDevEdition } from "../../config/edition";
 import {
   Settings as SettingsIcon,
   Monitor,
@@ -205,7 +206,7 @@ function AboutSettings() {
       <div className="flex items-center gap-3 mb-6">
         <img src="/icon-48.png" alt="" aria-hidden="true" width="48" height="48" className="w-12 h-12" />
         <div>
-          <h3 className="text-sm font-semibold text-dock-text">SessionDock</h3>
+          <h3 className="text-sm font-semibold text-dock-text">{appDisplayName}</h3>
           <p className="text-xs text-dock-text-muted">
             {loading ? "Loading version..." : `Version ${version || "Unknown"}`}
           </p>
@@ -218,7 +219,7 @@ function AboutSettings() {
       </div>
       <div className="pt-4 border-t border-dock-border">
         <button
-          onClick={() => { import("@tauri-apps/plugin-shell").then(m => m.open("https://github.com/Nave1/SessionDock")); }}
+          onClick={() => { import("@tauri-apps/plugin-shell").then(m => m.open("https://github.com/nshitritIntel/SessionDock")); }}
           className="text-xs text-dock-accent hover:text-dock-accent-hover"
         >
           GitHub Repository →
@@ -377,7 +378,7 @@ function DataSettings() {
         <div className="flex items-center justify-between">
           <span className="text-xs text-dock-text-muted">Location</span>
           <span className="text-xs text-dock-text font-mono truncate max-w-[280px]">
-            %APPDATA%\com.sessiondock.app\sessiondock.db
+            %APPDATA%\{isDevEdition ? "com.sessiondock.app.dev" : "com.sessiondock.app"}\sessiondock.db
           </span>
         </div>
       </SettingGroup>

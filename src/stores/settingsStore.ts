@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "../config/edition";
 
 interface SettingsState {
   // General
@@ -65,7 +66,7 @@ export const useSettingsStore = create<SettingsState>()(
         set((state) => ({ ...state, [key]: value })),
     }),
     {
-      name: "sessiondock-settings",
+      name: storageKey("sessiondock-settings"),
     }
   )
 );

@@ -1,9 +1,11 @@
-use rusqlite::{params, Connection};
-use std::path::Path;
+use rusqlite::{backup::Backup, params, Connection, OpenFlags};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::error::AppError;
+
+const LATEST_SCHEMA_VERSION: i32 = 14;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -16,7 +18,7 @@ impl Database {
         let db = Self {
             conn: Mutex::new(conn),
         };
-        db.run_migrations()?;
+        db.run_migrations(path)?;
         Ok(db)
     }
 
@@ -24,7 +26,7 @@ impl Database {
         self.conn.lock().expect("Database mutex poisoned")
     }
 
-    fn run_migrations(&self) -> Result<(), AppError> {
+    fn run_migrations(&self, path: &Path) -> Result<(), AppError> {
         let conn = self.conn();
 
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
@@ -46,6 +48,18 @@ impl Database {
                 |row| row.get(0),
             )
             .unwrap_or(0);
+
+        if current_version > LATEST_SCHEMA_VERSION {
+            return Err(AppError::Validation(format!(
+                "Database schema version {current_version} is newer than this SessionDock build supports ({LATEST_SCHEMA_VERSION}). Refusing to open it to prevent data corruption"
+            )));
+        }
+
+        if current_version > 0 && current_version < LATEST_SCHEMA_VERSION {
+            let backup_path =
+                backup_before_migrations(&conn, path, current_version, LATEST_SCHEMA_VERSION)?;
+            log::info!("Created pre-migration database backup: {:?}", backup_path);
+        }
 
         if current_version < 1 {
             conn.execute_batch(include_str!("migrations/001_initial.sql"))?;
@@ -166,10 +180,54 @@ impl Database {
 
         log::info!(
             "Database migrations complete. Version: {}",
-            std::cmp::max(current_version, 14)
+            std::cmp::max(current_version, LATEST_SCHEMA_VERSION)
         );
         Ok(())
     }
+}
+
+fn migration_backup_path(path: &Path, from_version: i32, to_version: i32) -> PathBuf {
+    let file_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("sessiondock.db");
+    path.with_file_name(format!(
+        "{file_name}.pre-migration-v{from_version}-to-v{to_version}.bak"
+    ))
+}
+
+fn backup_before_migrations(
+    source: &Connection,
+    source_path: &Path,
+    from_version: i32,
+    to_version: i32,
+) -> Result<PathBuf, AppError> {
+    let backup_path = migration_backup_path(source_path, from_version, to_version);
+    if backup_path.exists() {
+        let existing = Connection::open_with_flags(&backup_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let existing_version: i32 = existing.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_version",
+            [],
+            |row| row.get(0),
+        )?;
+        if existing_version != from_version {
+            return Err(AppError::Validation(format!(
+                "Existing pre-migration backup has schema version {existing_version}, expected {from_version}: {}",
+                backup_path.display()
+            )));
+        }
+        return Ok(backup_path);
+    }
+
+    let mut destination = Connection::open(&backup_path)?;
+    let result = Backup::new(source, &mut destination)
+        .and_then(|backup| backup.run_to_completion(100, Duration::from_millis(100), None));
+    drop(destination);
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&backup_path);
+        return Err(error.into());
+    }
+    Ok(backup_path)
 }
 
 fn add_reconnect_columns(conn: &Connection) -> Result<(), AppError> {
@@ -242,7 +300,7 @@ fn add_bmc_columns(conn: &Connection) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::Database;
+    use super::{migration_backup_path, Database, LATEST_SCHEMA_VERSION};
     use rusqlite::Connection;
 
     #[test]
@@ -265,6 +323,28 @@ mod tests {
         drop(conn);
 
         let db = Database::new(&path).unwrap();
+        let backup_path = migration_backup_path(&path, 2, LATEST_SCHEMA_VERSION);
+        let backup =
+            Connection::open_with_flags(&backup_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        assert_eq!(
+            backup
+                .query_row("SELECT MAX(version) FROM schema_version", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            backup
+                .query_row(
+                    "SELECT name FROM sessions WHERE id = 'legacy-session'",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+            "Legacy SSH"
+        );
+        drop(backup);
         let conn = db.conn();
         let row: (String, String, i64, String) = conn.query_row(
             "SELECT name, protocol, bmc_use_https, bmc_viewer_mode FROM sessions WHERE id = 'legacy-session'",
@@ -385,6 +465,7 @@ mod tests {
             1
         );
         drop(reopened);
+        std::fs::remove_file(backup_path).unwrap();
         std::fs::remove_file(path).unwrap();
     }
 
@@ -415,6 +496,7 @@ mod tests {
         drop(conn);
 
         let db = Database::new(&path).unwrap();
+        let backup_path = migration_backup_path(&path, 8, LATEST_SCHEMA_VERSION);
         let conn = db.conn();
         conn.execute("DELETE FROM monitor_samples WHERE id = 42", [])
             .unwrap();
@@ -485,6 +567,46 @@ mod tests {
 
         drop(conn);
         drop(db);
+        std::fs::remove_file(backup_path).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn refuses_database_from_newer_schema_without_modifying_it() {
+        let path = std::env::temp_dir().join(format!(
+            "sessiondock-newer-schema-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')));
+             INSERT INTO schema_version(version) VALUES (999);
+             CREATE TABLE preserved_data (value TEXT NOT NULL);
+             INSERT INTO preserved_data(value) VALUES ('untouched');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let error = match Database::new(&path) {
+            Ok(_) => panic!("newer schema must be rejected"),
+            Err(error) => error.to_string(),
+        };
+        assert!(error.contains("newer than this SessionDock build supports"));
+
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT value FROM preserved_data", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            "untouched"
+        );
+        assert_eq!(
+            conn.query_row("SELECT MAX(version) FROM schema_version", [], |row| row
+                .get::<_, i64>(0))
+                .unwrap(),
+            999
+        );
+        drop(conn);
         std::fs::remove_file(path).unwrap();
     }
 }

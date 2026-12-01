@@ -65,12 +65,16 @@ use terminal::{NativeSshManager, SerialManager, TelnetManager};
 pub fn run() {
     updater_proxy::configure();
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_shell::init());
+
+    #[cfg(not(feature = "dev-edition"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .setup(|app| {
             let app_data_dir = app
                 .path()

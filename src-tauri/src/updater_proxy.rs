@@ -1,9 +1,9 @@
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", not(feature = "dev-edition")))]
 const UPDATE_ENDPOINT: &str =
     "https://github.com/nshitritIntel/SessionDock/releases/latest/download/latest.json";
 
 pub fn configure() {
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", not(feature = "dev-edition")))]
     if std::env::var_os("HTTPS_PROXY").is_none() && std::env::var_os("https_proxy").is_none() {
         if let Some(proxy) = windows::resolve(UPDATE_ENDPOINT) {
             std::env::set_var("HTTPS_PROXY", &proxy);
@@ -13,7 +13,7 @@ pub fn configure() {
     }
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 fn select_proxy(value: &str) -> Option<String> {
     let entries: Vec<&str> = value
         .split(';')
@@ -36,7 +36,7 @@ fn select_proxy(value: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", not(feature = "dev-edition")))]
 mod windows {
     use super::select_proxy;
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr};

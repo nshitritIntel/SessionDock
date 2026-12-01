@@ -3,30 +3,32 @@
 ## Development Setup
 
 1. Install prerequisites:
-   - Node.js >= 18
-   - Rust >= 1.77
+   - Node.js 20
+   - Rust >= 1.89
    - Tauri prerequisites (see https://v2.tauri.app/start/prerequisites/)
 
 2. Clone and install:
    ```bash
-   git clone https://github.com/Nave1/SessionDock.git
+   git clone https://github.com/nshitritIntel/SessionDock.git
    cd sessiondock
-   npm install
+   npm ci
    ```
 
 3. Run development mode:
    ```bash
-   npm run tauri dev
+   npm run tauri:dev
    ```
 
 ## Pull Request Process
 
 1. Fork the repository.
-2. Create a feature branch from `main`.
+2. Create a feature, fix, or chore branch from `develop`.
 3. Make your changes.
 4. Run tests: `npm test`
 5. Run linting: `npm run lint`
 6. Submit a pull request with a clear description.
+
+Normal development never targets `main` directly and never publishes a release. Read [AGENTS.md](AGENTS.md), [DEVELOPMENT.md](DEVELOPMENT.md), and [RELEASE_PROCESS.md](RELEASE_PROCESS.md) before changing persistence, credentials, updater, packaging, or release behavior.
 
 ## Code Style
 

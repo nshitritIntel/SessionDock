@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Add an independently installable SessionDock Dev edition with isolated application identity, data, WebView persistence, credentials, logs, branding, and manual Actions artifacts
+- Add pre-migration SQLite backups, newer-schema rejection, Stable/Dev acceptance procedures, and documented recovery steps
+- Add permanent production-safety agent instructions and development, architecture, release, and rollback documentation
+
+### Changed
+
+- Separate owner-approved production draft preparation from final publication and require protected GitHub Environments for both production stages
+- Run CI across the transitional `master`, production `main`, and integration `develop` branches while pinning external GitHub Actions to immutable revisions
+- Preserve published Windows installers and signatures in the committed `release/` archive through reviewed pull requests
+
+### Security
+
+- Exclude the production updater and production signing credentials from Dev builds, isolate the Dev OS-vault service, and refuse release artifact replacement
+
 ## [2.1.2] - 2026-12-01
 
 ### Fixed
