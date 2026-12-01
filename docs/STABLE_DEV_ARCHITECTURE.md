@@ -52,7 +52,7 @@ A failed backup blocks migration. Backups contain infrastructure metadata and mu
 
 ## Update And Distribution Boundaries
 
-Stable registers Tauri's signed updater and uses the existing production endpoint. Dev excludes the updater plugin at compile time, suppresses update UI, and disables updater artifact generation. Dev packages are manual GitHub Actions artifacts retained for 14 days; they never become GitHub Releases.
+Stable registers Tauri's signed updater and uses the existing production endpoint. Dev excludes the updater plugin at compile time, suppresses update UI, and disables updater artifact generation. Pushes to `develop` automatically create GitHub Actions artifacts for both platforms; manual Dev/RC builds remain available. Artifacts are retained for 14 days and never become GitHub Releases.
 
 Artifacts from a public repository are not confidential. Do not include secrets or real user data. Use a private repository or another owner-controlled private store if confidential Dev distribution becomes necessary.
 

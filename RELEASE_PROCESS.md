@@ -68,7 +68,7 @@ Run `scripts/bump-version.ps1` on a development branch and verify `scripts/valid
 ## Development Candidate Loop
 
 1. Merge approved work into `develop` through pull requests.
-2. Run **SessionDock Dev Build** with a Dev or RC version.
+2. Wait for the automatic **SessionDock Dev Build**, or run it manually when an explicit Dev or RC version is required.
 3. Download and install the Actions artifact manually.
 4. Execute `docs/ACCEPTANCE_TESTS.md` using disposable data.
 5. Fix defects on feature/fix branches and repeat with a new Dev number.

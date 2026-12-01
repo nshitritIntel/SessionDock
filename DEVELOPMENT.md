@@ -94,7 +94,9 @@ Without Apple signing and notarization credentials, the Dev app is not productio
 
 ## GitHub Dev Builds
 
-Run **SessionDock Dev Build** manually from the desired branch and enter a version such as `2.2.0-dev.1` or `2.2.0-rc.1`. Choose Windows, macOS, or both.
+Every push to `develop` runs **SessionDock Dev Build** for Windows and macOS. The workflow derives an artifact version such as `2.1.2-dev.47` from the package version and GitHub run number.
+
+For an explicit Dev or release-candidate number, run the workflow manually from the desired branch, enter a version such as `2.2.0-dev.1` or `2.2.0-rc.1`, and choose Windows, macOS, or both.
 
 The workflow:
 
