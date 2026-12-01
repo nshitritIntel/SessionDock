@@ -6,7 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { nativeInvoke } from "../../api/native";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { Search, RotateCw, Trash2, Copy, ClipboardPaste, X, ChevronUp, ChevronDown, Columns2, Rows2, FolderOpen, Network, Code2, Cpu, ListChecks, KeyRound } from "lucide-react";
+import { Search, RotateCw, Trash2, Copy, ClipboardPaste, X, ChevronUp, ChevronDown, Columns2, Rows2, FolderOpen, Network, Code2, Cpu, ListChecks, KeyRound, PanelRightOpen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useAppStore, type TerminalAuxiliaryPanel, type TerminalTransferProtocol } from "../../stores/appStore";
@@ -14,7 +14,7 @@ import { useTransferEvents } from "../../hooks/useTransferEvents";
 import { useTunnelEvents } from "../../hooks/useTunnelEvents";
 import { useDiagnosticEvents } from "../../hooks/useDiagnosticEvents";
 import { findTerminalHighlights } from "../../utils/terminalHighlight";
-import { getTerminalContextMenuAction, getTerminalShortcutAction } from "../../utils/terminalInteraction";
+import { getTerminalContextMenuAction, getTerminalShortcutAction, isMacPlatform, pasteTerminalClipboard } from "../../utils/terminalInteraction";
 import { fitTerminalWhenVisible } from "../../utils/terminalLayout";
 import { findTerminalMatch, formatTerminalSearchResults } from "../../utils/terminalSearch";
 import { shouldPromptForPassword, type SshAuthenticationMethod } from "../../utils/sshAuthentication";
@@ -244,6 +244,7 @@ export function TerminalView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [paneConnected, setPaneConnected] = useState(false);
   const [auxiliaryPanel, setAuxiliaryPanel] = useState<TerminalAuxiliaryPanel | null>(initialAuxiliaryPanel ?? null);
+    const [vaultComposerOpen, setVaultComposerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState({ resultIndex: -1, resultCount: 0 });
   const [terminalLogRevision, setTerminalLogRevision] = useState(0);
@@ -469,8 +470,10 @@ export function TerminalView({
   }, []);
 
   const handlePaste = useCallback(async () => {
-    const text = await readText().catch(() => null);
-    if (text) nativeInvoke("write_terminal", { tabId, data: text, protocol }).catch(() => {});
+    await pasteTerminalClipboard(
+      () => readText().catch(() => null),
+      (data) => nativeInvoke("write_terminal", { tabId, data, protocol }),
+    ).catch(() => {});
   }, [tabId, protocol]);
 
   const handleDisconnect = useCallback(async () => {
@@ -614,7 +617,7 @@ export function TerminalView({
     // Preserve Ctrl+C as SIGINT unless text is selected. Local shortcuts are
     // intercepted before xterm forwards them to the remote host.
     terminal.attachCustomKeyEventHandler((e) => {
-      const action = getTerminalShortcutAction(e, terminal.hasSelection());
+      const action = getTerminalShortcutAction(e, terminal.hasSelection(), isMacPlatform(navigator.platform));
       switch (action) {
         case "search":
           setSearchOpen(true);
@@ -622,6 +625,9 @@ export function TerminalView({
           return false;
         case "copy":
           handleCopy();
+          return false;
+        case "paste":
+          void handlePaste();
           return false;
         case "disconnect":
           handleDisconnect();
@@ -739,7 +745,8 @@ export function TerminalView({
         {protocol === "ssh" && <ToolbarBtn icon={Code2} title={t("snippets.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "snippets" ? null : "snippets")} />}
         {protocol === "ssh" && <ToolbarBtn icon={Cpu} title={t("deviceInfo.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "device" ? null : "device")} />}
         {protocol === "ssh" && <ToolbarBtn icon={ListChecks} title={t("multiExec.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "multiExec" ? null : "multiExec")} />}
-        {protocol === "ssh" && <ToolbarBtn icon={KeyRound} title={t("vaultCommand.title")} onClick={() => setAuxiliaryPanel((panel) => panel === "vaultCommand" ? null : "vaultCommand")} />}
+        {protocol === "ssh" && <ToolbarBtn icon={KeyRound} title={t("vaultCommand.title")} onClick={() => { setAuxiliaryPanel(null); setVaultComposerOpen((open) => !open); }} />}
+        {protocol === "ssh" && <ToolbarBtn icon={PanelRightOpen} title={t("vaultCommand.openPanel")} onClick={() => { setVaultComposerOpen(false); setAuxiliaryPanel((panel) => panel === "vaultCommand" ? null : "vaultCommand"); }} />}
         <TerminalLoggingControl key={`${tabId}-${terminalLogRevision}`} tabId={tabId} />
         <ToolbarBtn icon={Search} title="Search (Ctrl+F)" onClick={() => { setSearchOpen(true); setTimeout(() => searchInputRef.current?.focus(), 50); }} />
         <div className="w-px h-4 bg-dock-border mx-1" />
@@ -783,6 +790,7 @@ export function TerminalView({
           <button onClick={closeSearch} className="p-0.5 rounded hover:bg-dock-border text-dock-text-muted" title="Close"><X size={14} /></button>
         </div>
       )}
+      {protocol === "ssh" && vaultComposerOpen && <VaultCommandPanel tabId={tabId} inline onClose={() => setVaultComposerOpen(false)} />}
 
       <div className="flex flex-1 min-h-0 min-w-0">
         {/* Terminal */}

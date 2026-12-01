@@ -1,7 +1,7 @@
 {
   "name": "sessiondock",
   "private": true,
-  "version": "2.0.10",
+  "version": "2.1.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -29,7 +29,7 @@
     "@xterm/addon-search": "^0.15.0",
     "@xterm/addon-web-links": "^0.11.0",
     "@xterm/xterm": "^5.5.0",
-    "i18next": "^24.2.0",
+    "i18next": "^26.7.2",
     "lucide-react": "^0.511.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

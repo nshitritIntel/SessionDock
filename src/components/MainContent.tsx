@@ -1,3 +1,5 @@
+import { AlertTriangle } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { useAppStore } from "../stores/appStore";
 import { useSessionStore } from "../stores/sessionStore";
 import { HomeView } from "./views/HomeView";
@@ -14,6 +16,7 @@ import { TransfersView } from "./views/TransfersView";
 import { TunnelsView } from "./views/TunnelsView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
 import { NetworkHealthView } from "./views/NetworkHealthView";
+import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import type { Session } from "../types";
 
 interface MainContentProps {
@@ -25,7 +28,8 @@ interface MainContentProps {
 }
 
 export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImport, onScpSession }: MainContentProps) {
-  const { currentView, tabs, activeTabId, addTab, selectedFolderId } = useAppStore();
+  const { t } = useTranslation();
+  const { currentView, tabs, activeTabId, addTab, selectedFolderId, setCurrentView } = useAppStore();
   const { sessions } = useSessionStore();
 
   const handleConnect = (session: Session) => {
@@ -88,33 +92,47 @@ export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImpor
 
         {/* Views layer */}
         <div className={`absolute inset-0 ${showTerminal ? "hidden" : "z-10"}`}>
-          {currentView === "settings" ? (
-            <SettingsView />
-          ) : currentView === "credentials" ? (
-            <CredentialsView />
-          ) : currentView === "group" ? (
-            <SessionGroupView />
-          ) : currentView === "activeConnections" ? (
-            <ActiveConnectionsView />
-          ) : currentView === "transfers" ? (
-            <TransfersView onQuickConnect={onQuickConnect} />
-          ) : currentView === "tunnels" ? (
-            <TunnelsView onQuickConnect={onQuickConnect} />
-          ) : currentView === "diagnostics" ? (
-            <DiagnosticsView onQuickConnect={onQuickConnect} />
-          ) : currentView === "networkHealth" ? (
-            <NetworkHealthView />
-          ) : currentView === "allSessions" ? (
-            <SessionList sessions={sessions} title="All Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
-          ) : currentView === "favorites" ? (
-            <SessionList sessions={favoriteSessions} title="Favorites" onConnect={handleConnect} onScpConnect={onScpSession} />
-          ) : currentView === "recent" ? (
-            <SessionList sessions={recentSessions} title="Recent Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
-          ) : currentView === "folder" ? (
-            <SessionList sessions={filteredSessions} title="Folder Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
-          ) : (
-            <HomeView onNewSession={onNewSession} onNewFolder={onNewFolder} onQuickConnect={onQuickConnect} onImport={onImport} />
-          )}
+          <ViewErrorBoundary
+            key={currentView}
+            fallback={(
+              <div className="flex h-full items-center justify-center px-6">
+                <div className="max-w-md text-center">
+                  <AlertTriangle className="mx-auto mb-3 text-dock-warning" size={24} />
+                  <h2 className="text-sm font-semibold text-dock-text">{t("viewError.title")}</h2>
+                  <p className="mt-1 text-xs text-dock-text-muted">{t("viewError.message")}</p>
+                  <button type="button" className="mt-4 rounded-md bg-dock-accent px-3 py-2 text-xs font-medium text-white hover:bg-dock-accent-hover" onClick={() => setCurrentView("home")}>{t("viewError.returnHome")}</button>
+                </div>
+              </div>
+            )}
+          >
+            {currentView === "settings" ? (
+              <SettingsView />
+            ) : currentView === "credentials" ? (
+              <CredentialsView />
+            ) : currentView === "group" ? (
+              <SessionGroupView />
+            ) : currentView === "activeConnections" ? (
+              <ActiveConnectionsView />
+            ) : currentView === "transfers" ? (
+              <TransfersView onQuickConnect={onQuickConnect} />
+            ) : currentView === "tunnels" ? (
+              <TunnelsView onQuickConnect={onQuickConnect} />
+            ) : currentView === "diagnostics" ? (
+              <DiagnosticsView onQuickConnect={onQuickConnect} />
+            ) : currentView === "networkHealth" ? (
+              <NetworkHealthView />
+            ) : currentView === "allSessions" ? (
+              <SessionList sessions={sessions} title="All Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
+            ) : currentView === "favorites" ? (
+              <SessionList sessions={favoriteSessions} title="Favorites" onConnect={handleConnect} onScpConnect={onScpSession} />
+            ) : currentView === "recent" ? (
+              <SessionList sessions={recentSessions} title="Recent Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
+            ) : currentView === "folder" ? (
+              <SessionList sessions={filteredSessions} title="Folder Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
+            ) : (
+              <HomeView onNewSession={onNewSession} onNewFolder={onNewFolder} onQuickConnect={onQuickConnect} onImport={onImport} />
+            )}
+          </ViewErrorBoundary>
         </div>
       </div>
     </main>

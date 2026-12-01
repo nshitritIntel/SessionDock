@@ -3,6 +3,7 @@ import {
   closeTerminalPane,
   countTerminalPanes,
   findFirstTerminalPane,
+  resizeTerminalSplit,
   splitTerminalPane,
   type TerminalPaneNode,
 } from "../stores/appStore";
@@ -29,6 +30,34 @@ describe("terminal pane layout", () => {
 
     expect(countTerminalPanes(four)).toBe(4);
     expect(findFirstTerminalPane(four)).toBe("root");
+  });
+
+  it("resizes one nested split without changing pane identity", () => {
+    const two = splitTerminalPane(root, "root", "horizontal", "second", "split-1");
+    const three = splitTerminalPane(two, "second", "vertical", "third", "split-2");
+    const resized = resizeTerminalSplit(three, "split-2", 0.7);
+
+    expect(resized).toMatchObject({
+      type: "split",
+      id: "split-1",
+      children: [
+        { type: "pane", id: "root" },
+        {
+          type: "split",
+          id: "split-2",
+          ratio: 0.7,
+          children: [{ id: "second" }, { id: "third" }],
+        },
+      ],
+    });
+    expect(countTerminalPanes(resized)).toBe(3);
+  });
+
+  it("bounds stored split ratios", () => {
+    const layout = splitTerminalPane(root, "root", "horizontal", "second", "split-1");
+
+    expect(resizeTerminalSplit(layout, "split-1", -1)).toMatchObject({ ratio: 0.1 });
+    expect(resizeTerminalSplit(layout, "split-1", 4)).toMatchObject({ ratio: 0.9 });
   });
 
   it("collapses a split when one pane closes", () => {

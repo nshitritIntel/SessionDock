@@ -1,0 +1,102 @@
+name: macOS Release Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published SessionDock release tag to receive macOS artifacts
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-macos-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: universal-apple-darwin
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate release target
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")" || {
+            echo "Release tag does not match package.json version" >&2
+            exit 1
+          }
+          test "$(gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --json isDraft --jq '.isDraft')" = "false" || {
+            echo "The Windows release must be published before adding macOS artifacts" >&2
+            exit 1
+          }
+
+      - name: Verify macOS signing and notarization secrets
+        shell: bash
+        env:
+          UPDATER_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          UPDATER_SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE_VALUE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD_VALUE: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY_VALUE: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID_VALUE: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD_VALUE: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID_VALUE: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          test -n "$UPDATER_SIGNING_KEY" || { echo "TAURI_SIGNING_PRIVATE_KEY is required" >&2; exit 1; }
+          test -n "$UPDATER_SIGNING_PASSWORD" || { echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD is required" >&2; exit 1; }
+          test -n "$APPLE_CERTIFICATE_VALUE" || { echo "APPLE_CERTIFICATE is required" >&2; exit 1; }
+          test -n "$APPLE_CERTIFICATE_PASSWORD_VALUE" || { echo "APPLE_CERTIFICATE_PASSWORD is required" >&2; exit 1; }
+          test -n "$APPLE_SIGNING_IDENTITY_VALUE" || { echo "APPLE_SIGNING_IDENTITY is required" >&2; exit 1; }
+          test -n "$APPLE_ID_VALUE" || { echo "APPLE_ID is required" >&2; exit 1; }
+          test -n "$APPLE_PASSWORD_VALUE" || { echo "APPLE_PASSWORD is required" >&2; exit 1; }
+          test -n "$APPLE_TEAM_ID_VALUE" || { echo "APPLE_TEAM_ID is required" >&2; exit 1; }
+
+      - name: Build and upload signed universal macOS artifacts
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          tagName: ${{ inputs.tag }}
+          releaseName: SessionDock ${{ inputs.tag }}
+          releaseDraft: false
+          prerelease: false
+          uploadUpdaterJson: false
+          retryAttempts: 2
+          args: --target universal-apple-darwin --bundles app,dmg

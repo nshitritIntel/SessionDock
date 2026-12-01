@@ -29,6 +29,7 @@ export interface TerminalSplit {
   type: "split";
   id: string;
   direction: TerminalSplitDirection;
+  ratio?: number;
   children: [TerminalPaneNode, TerminalPaneNode];
 }
 
@@ -115,6 +116,24 @@ export function clearTerminalPaneSession(node: TerminalPaneNode, sessionTabId: s
   };
 }
 
+export function resizeTerminalSplit(
+  node: TerminalPaneNode,
+  splitId: string,
+  ratio: number,
+): TerminalPaneNode {
+  if (node.type === "pane") return node;
+  if (node.id === splitId) {
+    return { ...node, ratio: Math.min(0.9, Math.max(0.1, ratio)) };
+  }
+  return {
+    ...node,
+    children: [
+      resizeTerminalSplit(node.children[0], splitId, ratio),
+      resizeTerminalSplit(node.children[1], splitId, ratio),
+    ],
+  };
+}
+
 export interface TerminalTab {
   id: string;
   sessionId: string;
@@ -170,6 +189,7 @@ interface AppState {
   updatePaneStatus: (tabId: string, paneId: string, status: ConnectionStatus) => void;
   reorderTabs: (fromIndex: number, toIndex: number) => void;
   splitTabPane: (tabId: string, paneId: string, direction: TerminalSplitDirection) => void;
+  resizeTabSplit: (tabId: string, splitId: string, ratio: number) => void;
   assignPaneSession: (tabId: string, paneId: string, sessionTabId: string) => void;
   closeTabPane: (tabId: string, paneId: string) => void;
   setActivePane: (tabId: string, paneId: string) => void;
@@ -261,6 +281,14 @@ export const useAppStore = create<AppState>()(persist((set) => ({
           activePaneId: newPaneId,
         };
       }),
+    })),
+
+  resizeTabSplit: (tabId, splitId, ratio) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) => tab.id === tabId && tab.paneLayout ? {
+        ...tab,
+        paneLayout: resizeTerminalSplit(tab.paneLayout, splitId, ratio),
+      } : tab),
     })),
 
   assignPaneSession: (tabId, paneId, sessionTabId) =>

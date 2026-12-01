@@ -101,8 +101,7 @@ fn parse_references(template: &str) -> Result<Vec<VaultReference>, AppError> {
     let mut references = Vec::new();
     let mut cursor = 0;
 
-    while let Some(relative_start) = template[cursor..].find(VAULT_PREFIX) {
-        let start = cursor + relative_start;
+    while let Some(start) = find_next_reference(template, cursor)? {
         let content_start = start + VAULT_PREFIX.len();
         let (credential_name, field_start) = if template.as_bytes().get(content_start)
             == Some(&b'"')
@@ -181,6 +180,40 @@ fn parse_references(template: &str) -> Result<Vec<VaultReference>, AppError> {
         ));
     }
     Ok(references)
+}
+
+fn find_next_reference(template: &str, cursor: usize) -> Result<Option<usize>, AppError> {
+    let bytes = template.as_bytes();
+    let mut index = cursor;
+    let mut quote = None;
+    while index < bytes.len() {
+        match (quote, bytes[index]) {
+            (Some(b'\''), b'\'') | (Some(b'"'), b'"') => {
+                quote = None;
+                index += 1;
+            }
+            (Some(b'\''), _) => index += 1,
+            (Some(b'"'), b'\\') => index = (index + 2).min(bytes.len()),
+            (Some(b'"'), _) if template[index..].starts_with(VAULT_PREFIX) => {
+                return Err(AppError::Validation(
+                    "Vault references must not be placed inside double quotes; SessionDock quotes resolved values safely"
+                        .into(),
+                ));
+            }
+            (Some(b'"'), _) => index += 1,
+            (None, b'\\') => index = (index + 2).min(bytes.len()),
+            (None, b'\'' | b'"') => {
+                quote = Some(bytes[index]);
+                index += 1;
+            }
+            (None, _) if template[index..].starts_with(VAULT_PREFIX) => {
+                return Ok(Some(index));
+            }
+            (None, _) => index += 1,
+            _ => unreachable!(),
+        }
+    }
+    Ok(None)
 }
 
 fn push_shell_quoted(destination: &mut String, value: &str) {
@@ -279,6 +312,26 @@ fn redact_secrets(output: &mut String, secrets: &[String]) {
     }
 }
 
+fn prepare_terminal_output(output: &mut String, secrets: &[String]) {
+    redact_secrets(output, secrets);
+    if !output.contains('\n') {
+        return;
+    }
+
+    let mut formatted = String::with_capacity(output.len());
+    for line in output.split_inclusive('\n') {
+        match line.strip_suffix('\n') {
+            Some(text) if !text.ends_with('\r') => {
+                formatted.push_str(text);
+                formatted.push_str("\r\n");
+            }
+            _ => formatted.push_str(line),
+        }
+    }
+    output.zeroize();
+    *output = formatted;
+}
+
 #[tauri::command]
 pub async fn execute_vault_command(
     app: AppHandle,
@@ -298,20 +351,26 @@ pub async fn execute_vault_command(
     let resolved = resolve_command(&request.template, |name, field| {
         let (username, vault_reference) = credential_metadata(&db, name)?;
         match field {
+            VaultField::Username if username.is_empty() => Err(AppError::CredentialVault(format!(
+                "Credential profile '{name}' has no saved username"
+            ))),
             VaultField::Username => Ok(username),
-            VaultField::Password => vault.get_secret(&vault_reference)?.ok_or_else(|| {
-                AppError::CredentialVault(format!(
-                    "Credential profile '{name}' has no saved password"
-                ))
-            }),
+            VaultField::Password => vault
+                .get_secret(&vault_reference)?
+                .filter(|password| !password.is_empty())
+                .ok_or_else(|| {
+                    AppError::CredentialVault(format!(
+                        "Credential profile '{name}' has no saved password"
+                    ))
+                }),
         }
     })?;
 
     let session = authenticated_ssh_session(&ssh_manager, &request.tab_id).await?;
     let cancelled = AtomicBool::new(false);
     let mut output = execute_bounded_ssh_command(&session, &resolved.command, &cancelled).await;
-    redact_secrets(&mut output.stdout, &resolved.secrets);
-    redact_secrets(&mut output.stderr, &resolved.secrets);
+    prepare_terminal_output(&mut output.stdout, &resolved.secrets);
+    prepare_terminal_output(&mut output.stderr, &resolved.secrets);
     drop(resolved);
 
     let event_name = format!("terminal-data-{}", request.tab_id);
@@ -343,7 +402,7 @@ pub async fn execute_vault_command(
 
 #[cfg(test)]
 mod tests {
-    use super::{inspect_vault_command, redact_secrets, resolve_command, VaultField};
+    use super::{inspect_vault_command, prepare_terminal_output, resolve_command, VaultField};
     use crate::error::AppError;
 
     #[test]
@@ -387,9 +446,40 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_literal_and_ambiguous_shell_contexts() {
+        let resolved = resolve_command(
+            r#"printf '%s' '$(vault literal.password)' \$(vault escaped.password); tool $(vault active.username)"#,
+            |name, field| match (name, field) {
+                ("active", VaultField::Username) => Ok("operator".into()),
+                _ => Err(AppError::NotFound("Unexpected literal reference".into())),
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            resolved.command,
+            r#"printf '%s' '$(vault literal.password)' \$(vault escaped.password); tool 'operator'"#
+        );
+        assert!(inspect_vault_command(r#"tool "$(vault active.username)""#.into()).is_err());
+        assert!(
+            inspect_vault_command("echo $(date); tool $(vault active.username)".into()).is_ok()
+        );
+    }
+
+    #[test]
     fn redacts_every_resolved_password_from_remote_output() {
         let mut output = "password=secret and secret again".to_string();
-        redact_secrets(&mut output, &["secret".into()]);
+        prepare_terminal_output(&mut output, &["secret".into()]);
         assert_eq!(output, "password=[REDACTED] and [REDACTED] again");
+    }
+
+    #[test]
+    fn converts_bare_line_feeds_for_terminal_display_after_redaction() {
+        let mut output =
+            "\x1b[32mDevice\x1b[0m\n\n  Board: test\r\n50%\r100%\nkey=sample\nsecret".to_string();
+        prepare_terminal_output(&mut output, &["sample\nsecret".into()]);
+        assert_eq!(
+            output,
+            "\x1b[32mDevice\x1b[0m\r\n\r\n  Board: test\r\n50%\r100%\r\nkey=[REDACTED]"
+        );
     }
 }

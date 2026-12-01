@@ -156,9 +156,17 @@ impl Database {
             )?;
         }
 
+        if current_version < 14 {
+            conn.execute_batch(include_str!("migrations/014_device_monitoring.sql"))?;
+            conn.execute(
+                "INSERT INTO schema_version (version) VALUES (?1)",
+                params![14],
+            )?;
+        }
+
         log::info!(
             "Database migrations complete. Version: {}",
-            std::cmp::max(current_version, 13)
+            std::cmp::max(current_version, 14)
         );
         Ok(())
     }
@@ -268,7 +276,7 @@ mod tests {
             conn.query_row("SELECT MAX(version) FROM schema_version", [], |row| row
                 .get::<_, i64>(0))
                 .unwrap(),
-            13
+            14
         );
         assert_eq!(
             conn.query_row(
@@ -428,7 +436,7 @@ mod tests {
             conn.query_row("SELECT MAX(version) FROM schema_version", [], |row| row
                 .get::<_, i64>(0))
                 .unwrap(),
-            13
+            14
         );
         assert_eq!(
             conn.query_row(
@@ -438,6 +446,41 @@ mod tests {
             )
             .unwrap(),
             0
+        );
+        conn.execute_batch(
+            "UPDATE monitor_definitions SET interface_name = 'Ethernet1', enabled = 1 WHERE id = 'monitor-1';
+             INSERT INTO monitor_definitions
+                (id, session_id, provider_id, monitor_kind, interface_name, display_name, interval_seconds)
+             VALUES
+                ('monitor-2', 'session-1', 'arista-eos', 'interfaces', 'Ethernet2', 'Ethernet2', 60),
+                ('monitor-device', 'session-1', 'arista-eos', 'device', NULL, 'Device health', 60);",
+        )
+        .unwrap();
+        assert!(conn
+            .execute(
+                "INSERT INTO monitor_definitions
+             (id, session_id, provider_id, monitor_kind, display_name, interval_seconds)
+             VALUES ('duplicate-device', 'session-1', 'arista-eos', 'device', 'Duplicate', 60)",
+                [],
+            )
+            .is_err());
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM monitor_definitions WHERE session_id = 'session-1'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+            3
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('device_samples', 'device_sensor_samples')",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+            2
         );
 
         drop(conn);

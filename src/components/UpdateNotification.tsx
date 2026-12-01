@@ -5,12 +5,15 @@ import { useAppStore } from "../stores/appStore";
 import { useAppVersion } from "../hooks/useAppVersion";
 import { installUpdate, type UpdateInstallPhase } from "../utils/installUpdate";
 
+const UPDATE_CHECK_TIMEOUT_MS = 30_000;
+
 export function UpdateNotification() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateVersion, setUpdateVersion] = useState("");
   const [updateNotes, setUpdateNotes] = useState("");
   const [installPhase, setInstallPhase] = useState<UpdateInstallPhase | null>(null);
   const [progress, setProgress] = useState(0);
+  const [downloadStarted, setDownloadStarted] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSessionWarning, setShowSessionWarning] = useState(false);
@@ -22,7 +25,7 @@ export function UpdateNotification() {
 
   const checkForUpdate = useCallback(async () => {
     try {
-      const update = await check();
+      const update = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
       if (update) {
         await updateRef.current?.close().catch(() => undefined);
         updateRef.current = update;
@@ -63,8 +66,9 @@ export function UpdateNotification() {
     setInstallPhase("downloading");
     setError(null);
     setProgress(0);
+    setDownloadStarted(false);
     try {
-      const update = updateRef.current ?? await check();
+      const update = updateRef.current ?? await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
       if (!update) {
         setUpdateAvailable(false);
         setInstallPhase(null);
@@ -78,8 +82,10 @@ export function UpdateNotification() {
         update,
         (event) => {
           if (event.event === "Started") {
+            setDownloadStarted(true);
             totalBytes = event.data.contentLength ?? 0;
           } else if (event.event === "Progress") {
+            setDownloadStarted(true);
             downloadedBytes += event.data.chunkLength;
             if (totalBytes > 0) setProgress(Math.min(100, Math.round((downloadedBytes / totalBytes) * 100)));
           } else if (event.event === "Finished") {
@@ -132,14 +138,16 @@ export function UpdateNotification() {
               <div className="flex items-center justify-between text-[10px] text-dock-text-muted">
                 <span>
                   {installPhase === "downloading"
-                    ? "Downloading update..."
+                    ? downloadStarted
+                      ? "Downloading update..."
+                      : "Connecting to update server..."
                     : installPhase === "stopping-monitoring"
                       ? "Stopping background monitoring..."
                       : "Installing and restarting..."}
                 </span>
-                {installPhase === "downloading" && <span>{progress}%</span>}
+                {installPhase === "downloading" && downloadStarted && <span>{progress}%</span>}
               </div>
-              {installPhase === "downloading" ? (
+              {installPhase === "downloading" && downloadStarted ? (
                 <div className="w-full h-1.5 bg-dock-border rounded-full overflow-hidden">
                   <div className="h-full bg-dock-accent rounded-full transition-all" style={{ width: `${progress}%` }} />
                 </div>

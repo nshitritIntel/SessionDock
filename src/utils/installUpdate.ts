@@ -3,13 +3,21 @@ import { restartMonitorWorkerAfterUpdateFailure, stopMonitorWorkerForUpdate } fr
 
 export type UpdateInstallPhase = "downloading" | "stopping-monitoring" | "installing";
 
+export const UPDATE_DOWNLOAD_TIMEOUT_MS = 120_000;
+
 export async function installUpdate(
   update: Update,
   onDownload: (event: DownloadEvent) => void,
   onPhase: (phase: UpdateInstallPhase) => void,
 ): Promise<void> {
   onPhase("downloading");
-  await update.download(onDownload);
+  try {
+    await update.download(onDownload, { timeout: UPDATE_DOWNLOAD_TIMEOUT_MS });
+  } catch {
+    throw new Error(
+      "Unable to download the update. Check your network or proxy connection, then retry.",
+    );
+  }
   let monitorWorkerStopped = false;
   try {
     onPhase("stopping-monitoring");

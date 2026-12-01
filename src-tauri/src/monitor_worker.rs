@@ -9,6 +9,9 @@ use fs2::FileExt;
 use crate::{commands::monitoring::run_monitor_by_id, AppError, Database};
 
 const WORKER_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const SHUTDOWN_WATCHDOG_POLL_INTERVAL: Duration = Duration::from_millis(250);
+const SHUTDOWN_WATCHDOG_GRACE_PERIOD: Duration = Duration::from_secs(2);
+const SHUTDOWN_ACKNOWLEDGEMENT_ATTEMPTS: usize = 40;
 const MAX_CONCURRENT_MONITORS: usize = 4;
 const WORKER_SHUTDOWN_FILE: &str = "monitor-worker.shutdown";
 
@@ -26,6 +29,7 @@ pub async fn run(app_data_dir: PathBuf) -> Result<(), AppError> {
         log::info!("A SessionDock monitor worker is already running");
         return Ok(());
     }
+    start_shutdown_watchdog(app_data_dir.clone())?;
 
     let database = Arc::new(Database::new(&app_data_dir.join("sessiondock.db"))?);
     let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_MONITORS));
@@ -119,7 +123,7 @@ pub async fn request_shutdown(app_data_dir: &Path) -> Result<(), AppError> {
 async fn request_shutdown_inner(app_data_dir: &Path) -> Result<(), AppError> {
     std::fs::write(app_data_dir.join(WORKER_SHUTDOWN_FILE), [])?;
     let lock_path = app_data_dir.join("monitor-worker.lock");
-    for _ in 0..300 {
+    for _ in 0..SHUTDOWN_ACKNOWLEDGEMENT_ATTEMPTS {
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -136,6 +140,23 @@ async fn request_shutdown_inner(app_data_dir: &Path) -> Result<(), AppError> {
     Err(AppError::Generic(
         "Timed out waiting for the monitor worker to stop".into(),
     ))
+}
+
+fn start_shutdown_watchdog(app_data_dir: PathBuf) -> Result<(), AppError> {
+    std::thread::Builder::new()
+        .name("monitor-shutdown-watchdog".into())
+        .spawn(move || loop {
+            if app_data_dir.join(WORKER_SHUTDOWN_FILE).exists() {
+                std::thread::sleep(SHUTDOWN_WATCHDOG_GRACE_PERIOD);
+                if app_data_dir.join(WORKER_SHUTDOWN_FILE).exists() {
+                    log::warn!("Forcing monitor worker shutdown for application update");
+                    std::process::exit(0);
+                }
+            }
+            std::thread::sleep(SHUTDOWN_WATCHDOG_POLL_INTERVAL);
+        })
+        .map(|_| ())
+        .map_err(AppError::Io)
 }
 
 fn take_shutdown_request(app_data_dir: &Path) -> Result<bool, AppError> {

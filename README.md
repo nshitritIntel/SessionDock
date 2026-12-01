@@ -6,7 +6,7 @@ A modern desktop application for managing SSH, Telnet, Serial, BMC, and VNC remo
 
 Built for network engineers, data-center technicians, system administrators, and IT professionals who manage hundreds or thousands of network devices.
 
-![Version](https://img.shields.io/badge/version-2.0.10-blue)
+![Version](https://img.shields.io/badge/version-2.1.2-blue)
 ![Platform](https://img.shields.io/badge/release-Windows%20x64-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -45,9 +45,9 @@ Built for network engineers, data-center technicians, system administrators, and
 - **BMC diagnostics** - Test HTTP(S) reachability, latency, authentication responses, and optional Redfish discovery before connecting.
 - **Telnet support** - Connect to legacy network equipment with a clear transport security warning.
 - **Serial support** - Detect connected serial ports, merge the Windows serial registry as a discovery fallback, sort COM ports naturally, and configure baud rate, data bits, stop bits, parity, and flow control.
-- **Tabbed and split terminal workspace** - Arrange existing terminal sessions into as many as four panes without opening duplicate backend connections, and focus or close visual panes independently.
+- **Tabbed and resizable split terminal workspace** - Arrange existing terminal sessions into as many as four panes, drag or keyboard-adjust nested dividers, and preserve one backend connection and mounted terminal per session.
 - **Active Connections workspace** - Search and filter every underlying connection, inspect protocol, endpoint, and live status, then focus, reconnect, explicitly disconnect, or close it from one operational table.
-- **Full terminal interaction** - Raw keyboard input, control sequences, selection-aware copy, right-click paste, resize, links, scrolling, and remote output are handled by xterm.js.
+- **Full terminal interaction** - Raw keyboard input, control sequences, selection-aware copy, native `Ctrl+V`/`Cmd+V` and right-click paste, resize, links, scrolling, and remote output are handled exactly once through xterm.js.
 - **Terminal search** - Find text in the active terminal with highlighted matches, active-match emphasis, and a live current/total count.
 - **Opt-in terminal logging** - Record raw remote output for SSH, Telnet, or Serial panes to timestamped files in an explicitly selected local folder, with a persistent recording indicator and pane-owned stop/flush behavior.
 - **Optional auto reconnect** - Configure saved SSH, Telnet, and Serial sessions to stay disconnected, retry once, or retry automatically with exponential backoff capped at 30 seconds and a visible cancel control.
@@ -55,11 +55,11 @@ Built for network engineers, data-center technicians, system administrators, and
 - **Device Info and Quick Commands** - Match configured session metadata to conservative Generic SSH, Linux, or Arista EOS providers and expose exact read-only commands for insertion without automatic probing or execution.
 - **Structured device diagnostics** - Run provider-specific allowlisted checks in isolated SSH channels with status, exit code, truncation state, and raw stdout/stderr shown beside the terminal.
 - **Diagnostics workspace** - Explicitly choose a connected SSH target, monitor allowlisted checks across panes, select or copy raw output, cancel or rerun work, and retain bounded local history until it is explicitly cleared.
-- **Vendor-aware interface monitoring** - Run provider-owned, read-only checks for one explicit interface on Arista EOS or Cisco IOS/IOS-XE through trusted saved SSH sessions.
-- **Network Health workspace** - Review automatically refreshed monitor rollups and samples, copy retained raw output, acknowledge or unacknowledge incidents, adjust intervals, capture baselines, compare snapshots, and schedule maintenance windows.
+- **Vendor-aware interface and device monitoring** - Run provider-owned, read-only checks for one interface or an entire Arista EOS or Cisco IOS/IOS-XE device through trusted saved SSH sessions.
+- **Network Health workspace** - Review interface counter deltas or device CPU, memory, uptime, environment sensors, resource trends, stale state, samples, and incidents; adjust intervals and thresholds, compare interface baselines, and schedule maintenance windows.
 - **Native monitor alerts** - Notify on new unresolved monitor occurrences with persistent deduplication, a one-hour cooldown, and maintenance-window suppression.
 - **MultiExec** - Review one exact command against explicitly selected connected SSH sessions, confirm modifying or high-risk batches, and select or copy raw stdout/stderr independently for every target.
-- **Secure vault commands** - Execute an explicit SSH command template containing `$(vault credential.username)` or `$(vault credential.password)` references without exposing resolved values to React or terminal input history.
+- **Secure vault commands** - Compose beside the terminal and execute an explicit SSH command template containing `$(vault credential.username)` or `$(vault credential.password)` references without exposing resolved values to React or terminal input history.
 - **Semantic output colors** - Optionally highlights IP/CIDR addresses, MAC addresses, interfaces, VLANs, timestamps, status words, and ping results without changing the remote byte stream or overriding native ANSI colors.
 
 ### Session organization
@@ -123,7 +123,7 @@ Diagnostics use backend allowlisted commands; this workspace does not accept arb
 
 ### Secure vault commands
 
-1. Open a connected SSH terminal and select **Secure vault command** from its toolbar.
+1. Open a connected SSH terminal and select **Secure vault command** from its toolbar. Use the inline composer or open the full side panel.
 2. Enter one command with references such as `$(vault hls3.username)` or `$(vault hls3.password)`. Quote profile names containing spaces or punctuation, for example `$(vault "Data Center".password)`.
 3. Review the reference count. Commands containing a password require explicit acknowledgement that the expanded value may be visible in remote process arguments while the command runs.
 4. Execute the command. Rust resolves exact credential-profile names from the OS vault, safely quotes values for the remote POSIX shell, runs a bounded SSH command channel, and emits only redacted command output and status metadata.
@@ -133,11 +133,11 @@ The template contains references only and may exist briefly in frontend state. R
 ### Network Health
 
 1. Open **Network Health**, select a saved SSH session, and explicitly choose **Arista EOS** or **Cisco IOS / IOS-XE**.
-2. Enter one interface and choose a 30-second-to-1-hour polling interval. Monitoring always uses provider-owned read-only commands; arbitrary command text is neither stored nor executed.
-3. Review automatically refreshed health rollups, samples, matching logs, and incidents. **Run Now** durably queues a check without blocking the workspace, displays queued/running state, and reports the persisted outcome. Copy retained output, acknowledge or unacknowledge incidents, copy a successful sample as a baseline, or compare later samples with that baseline.
+2. Choose **Specific interface** and enter one interface, or choose **Entire device** and configure CPU and memory warning/critical thresholds. Select a 30-second-to-1-hour polling interval. Monitoring always uses provider-owned read-only commands; arbitrary command text is neither stored nor executed.
+3. Review automatically refreshed health rollups, samples, matching logs, device resource trends, environment sensors, and incidents. **Run Now** durably queues a check without blocking the workspace, displays queued/running state, and reports the persisted outcome. Copy retained output, acknowledge or unacknowledge incidents, or compare interface samples with a baseline.
 4. Add a maintenance window to suppress native notifications globally or for one session during planned work.
 
-Arista EOS uses `show interfaces <INTERFACE> | json` and `show logging | grep <INTERFACE>`. Cisco IOS/IOS-XE uses conventional `show interfaces <INTERFACE>` text and `show logging | include <INTERFACE>`. Sanitized parser fixtures cover both providers; this release was not validated against physical Cisco hardware. Cisco NX-OS, Juniper Junos, and other platforms are not yet supported and are not treated as generic Cisco IOS devices.
+Arista EOS uses JSON `show` commands; Cisco IOS/IOS-XE uses conventional bounded text `show` commands. Device collection requests environment, CPU, memory, version, and uptime independently, preserving supported metrics when another command is unavailable. Unsupported metrics remain Unknown instead of being interpreted as failed hardware. Sanitized parser fixtures cover both providers; this release was not validated against physical Cisco hardware. Cisco NX-OS, Juniper Junos, and other platforms are not yet supported and are not treated as generic Cisco IOS devices.
 
 The detached monitor worker starts with SessionDock, checks due work every second even while earlier checks are running, runs up to four different saved sessions concurrently, and prevents scheduled/manual overlap for the same session. Intervals are measured between run start times so SSH collection duration does not add scheduler drift. Manual requests remain queued through lease contention and are acknowledged only after a successful or failed sample is durably stored; a newer request cannot be consumed by an older run. A failed collection is retained as a failed sample without deleting prior history. The worker can continue after the main window exits, but it is not registered to start at OS login; monitoring therefore does not continue across a reboot until SessionDock is started again.
 
@@ -170,7 +170,7 @@ The detached monitor worker starts with SessionDock, checks due work every secon
 - VNC protocol diagnostics retain only bounded handshake metadata; credentials, authentication payloads, and framebuffer traffic are never logged or persisted
 - Embedded VNC never skips advertised encrypted RealVNC RA2 modes in favor of unencrypted RA2ne
 - The main WebView applies a restrictive Content Security Policy that permits Tauri IPC/assets and explicitly scoped loopback development and VNC connections
-- Monitor definitions contain provider and monitor identifiers rather than executable commands; provider output is bounded before local parsing and never contains credential material by design
+- Monitor definitions contain provider and monitor identifiers rather than executable commands; interface names and resource thresholds are validated before persistence, provider output is bounded before local parsing, and transport failures remain separate from hardware incidents
 
 ### BMC limitations
 
@@ -243,18 +243,18 @@ npm run tauri dev
 npm run dev
 ```
 
-### Build Windows Installer
+### Local Validation Build
 
 ```powershell
-# One-command build (sets proxy, builds, copies .exe to release/)
+# Builds the application without creating or retaining an installer
 .\build.ps1
-
-# Or manually:
-npx tauri build
-# Output: src-tauri\target\release\bundle\nsis\SessionDock_2.0.10_x64-setup.exe
 ```
 
 > **Intel network users:** The build script automatically sets the proxy (`proxy-iil.intel.com:912`). If you're on a different network, remove the proxy lines from `build.ps1`.
+
+### Release Builds
+
+The tag-triggered release workflow builds, signs, and publishes the Windows NSIS installer directly to GitHub Releases after the Windows security and test gates pass. Windows publication does not wait for Apple signing, notarization, or macOS packaging. macOS artifacts are built later through the separate manual macOS workflow and never block a Windows release. Release installers are not retained in the repository or copied into a local release folder.
 
 ### Run Tests
 
@@ -273,11 +273,11 @@ Dependency audits also run in CI when either lockfile changes and on a weekly sc
 
 ## Build Outputs
 
-| Platform    | Output                | Location                                                            |
-| ----------- | --------------------- | ------------------------------------------------------------------- |
-| Windows     | NSIS Installer (.exe) | `release/` (copied by build.ps1)                                    |
-| Windows     | Raw binary            | `src-tauri/target/release/sessiondock.exe`                          |
-| macOS ARM64 | Not published         | Deferred pending Apple signing, notarization, and device validation |
+| Platform | Output                           | Location                                    |
+| -------- | -------------------------------- | ------------------------------------------- |
+| Windows  | Signed NSIS installer + updater  | GitHub Releases                             |
+| Windows  | Local validation binary          | `src-tauri/target/release/sessiondock.exe`  |
+| macOS    | Signed universal `.app` + `.dmg` | GitHub Releases after manual macOS workflow |
 
 ## Project Structure
 
@@ -330,12 +330,11 @@ SessionDock/
 |   |-- icons/                    # App icons (ICO, PNG, ICNS)
 |   |-- capabilities/             # Tauri security permissions
 |   `-- tauri.conf.json           # Tauri configuration
-|-- release/                      # Retained current and previous installers
 |-- scripts/                      # Build and update scripts
-|   `-- serve-updates.ps1
 |-- .github/                      # CI/CD workflows
 |   |-- workflows/ci.yml          # PR checks (lint, test, build)
-|   `-- workflows/release.yml     # Draft-first Windows x64 release pipeline
+|   |-- workflows/release.yml     # Independent Windows x64 release pipeline
+|   `-- workflows/release-macos.yml # Optional later macOS artifact pipeline
 |-- build.ps1                     # One-command build script
 |-- SECURITY.md                   # Security model documentation
 |-- CONTRIBUTING.md               # Contribution guidelines

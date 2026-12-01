@@ -1,5 +1,6 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
@@ -7,6 +8,7 @@ use tauri::State;
 
 use crate::db::Database;
 use crate::error::AppError;
+use crate::providers::device_monitor::{DeviceObservation, DeviceSensorObservation};
 use crate::providers::network_monitor::{self, InterfaceObservation};
 
 const MIN_INTERVAL_SECONDS: u32 = 30;
@@ -17,16 +19,38 @@ const MAX_DISPLAY_NAME_LENGTH: usize = 100;
 const MONITOR_LEASE_TIMEOUT_MINUTES: i64 = 5;
 const MAX_SSH_ATTEMPTS: usize = 3;
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceThresholds {
+    pub cpu_warning_percent: f64,
+    pub cpu_critical_percent: f64,
+    pub memory_warning_percent: f64,
+    pub memory_critical_percent: f64,
+}
+
+impl Default for DeviceThresholds {
+    fn default() -> Self {
+        Self {
+            cpu_warning_percent: 80.0,
+            cpu_critical_percent: 90.0,
+            memory_warning_percent: 80.0,
+            memory_critical_percent: 90.0,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateMonitorRequest {
     session_id: String,
     provider_id: String,
     monitor_kind: String,
-    interface_name: String,
+    interface_name: Option<String>,
     display_name: String,
     interval_seconds: u32,
     retention_hours: u32,
+    #[serde(default)]
+    thresholds: Option<DeviceThresholds>,
 }
 
 #[derive(Serialize)]
@@ -46,15 +70,18 @@ pub struct MonitorDefinition {
     execution_status: String,
     latest_status: Option<String>,
     latest_observed_at: Option<String>,
+    is_stale: bool,
     open_incident_count: u32,
     created_at: String,
     updated_at: String,
+    thresholds: DeviceThresholds,
 }
 
 struct MonitorRunConfig {
     monitor_id: String,
     session_id: String,
     provider_id: String,
+    monitor_kind: String,
     host: String,
     port: u16,
     username: String,
@@ -64,6 +91,7 @@ struct MonitorRunConfig {
     jump_host_ids: Vec<String>,
     interface_name: Option<String>,
     retention_hours: u32,
+    thresholds: DeviceThresholds,
 }
 
 struct MonitorRunLease<'a> {
@@ -96,11 +124,39 @@ fn monitor_commands(
     network_monitor::commands(provider_id, interface_name)
 }
 
-fn validate_monitor_request(request: &CreateMonitorRequest) -> Result<(&str, &str), AppError> {
+fn validate_thresholds(thresholds: &DeviceThresholds) -> Result<(), AppError> {
+    for (label, warning, critical) in [
+        (
+            "CPU",
+            thresholds.cpu_warning_percent,
+            thresholds.cpu_critical_percent,
+        ),
+        (
+            "memory",
+            thresholds.memory_warning_percent,
+            thresholds.memory_critical_percent,
+        ),
+    ] {
+        if !warning.is_finite()
+            || !critical.is_finite()
+            || !(0.0..=100.0).contains(&warning)
+            || !(0.0..=100.0).contains(&critical)
+            || warning >= critical
+        {
+            return Err(AppError::Validation(format!(
+                "{label} warning threshold must be lower than its critical threshold, and both must be between 0 and 100"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_monitor_request(
+    request: &CreateMonitorRequest,
+) -> Result<(&str, Option<&str>, DeviceThresholds), AppError> {
     uuid::Uuid::parse_str(&request.session_id)
         .map_err(|_| AppError::Validation("Invalid monitoring session identifier".into()))?;
-    if !network_monitor::is_supported(&request.provider_id) || request.monitor_kind != "interfaces"
-    {
+    if !network_monitor::is_supported(&request.provider_id) {
         return Err(AppError::Validation(
             "Unsupported provider monitor; select Arista EOS or Cisco IOS/IOS-XE".into(),
         ));
@@ -121,10 +177,34 @@ fn validate_monitor_request(request: &CreateMonitorRequest) -> Result<(&str, &st
             "Monitor retention must be between {MIN_RETENTION_HOURS} and {MAX_RETENTION_HOURS} hours"
         )));
     }
-    Ok((
-        display_name,
-        network_monitor::validate_interface_name(&request.interface_name)?,
-    ))
+    let interface_name = match request.monitor_kind.as_str() {
+        "interfaces" => Some(network_monitor::validate_interface_name(
+            request.interface_name.as_deref().ok_or_else(|| {
+                AppError::Validation("Interface monitoring requires an interface name".into())
+            })?,
+        )?),
+        "device" => {
+            if request
+                .interface_name
+                .as_deref()
+                .is_some_and(|value| !value.trim().is_empty())
+            {
+                return Err(AppError::Validation(
+                    "Entire-device monitoring cannot target an interface".into(),
+                ));
+            }
+            crate::providers::device_monitor::commands(&request.provider_id)?;
+            None
+        }
+        _ => {
+            return Err(AppError::Validation(
+                "Monitoring scope must be interfaces or device".into(),
+            ));
+        }
+    };
+    let thresholds = request.thresholds.clone().unwrap_or_default();
+    validate_thresholds(&thresholds)?;
+    Ok((display_name, interface_name, thresholds))
 }
 
 fn monitor_by_id(conn: &Connection, id: &str) -> Result<MonitorDefinition, AppError> {
@@ -142,9 +222,19 @@ fn monitor_by_id(conn: &Connection, id: &str) -> Result<MonitorDefinition, AppEr
                     ) THEN 'queued'
                     ELSE 'idle'
                 END,
-                latest.status, latest.observed_at,
+                CASE
+                    WHEN latest.id IS NULL THEN NULL
+                    WHEN julianday(latest.observed_at) < julianday('now', '-' || MAX(m.interval_seconds * 2, 120) || ' seconds') THEN 'unknown'
+                    ELSE latest.status
+                END,
+                latest.observed_at,
+                CASE
+                    WHEN latest.id IS NOT NULL
+                     AND julianday(latest.observed_at) < julianday('now', '-' || MAX(m.interval_seconds * 2, 120) || ' seconds')
+                    THEN 1 ELSE 0
+                END,
                 (SELECT COUNT(*) FROM monitor_incidents i WHERE i.monitor_id = m.id AND i.state != 'resolved'),
-                m.created_at, m.updated_at
+                m.created_at, m.updated_at, m.thresholds_json
          FROM monitor_definitions m
          JOIN sessions s ON s.id = m.session_id
          LEFT JOIN monitor_samples latest ON latest.id = (
@@ -168,9 +258,12 @@ fn monitor_by_id(conn: &Connection, id: &str) -> Result<MonitorDefinition, AppEr
                 execution_status: row.get(11)?,
                 latest_status: row.get(12)?,
                 latest_observed_at: row.get(13)?,
-                open_incident_count: row.get(14)?,
-                created_at: row.get(15)?,
-                updated_at: row.get(16)?,
+                is_stale: row.get::<_, i64>(14)? != 0,
+                open_incident_count: row.get(15)?,
+                created_at: row.get(16)?,
+                updated_at: row.get(17)?,
+                thresholds: serde_json::from_str(&row.get::<_, String>(18)?)
+                    .unwrap_or_default(),
             })
         },
     )
@@ -186,7 +279,7 @@ fn create_monitor(
     conn: &Connection,
     request: &CreateMonitorRequest,
 ) -> Result<MonitorDefinition, AppError> {
-    let (display_name, interface_name) = validate_monitor_request(request)?;
+    let (display_name, interface_name, thresholds) = validate_monitor_request(request)?;
     let protocol: String = conn
         .query_row(
             "SELECT protocol FROM sessions WHERE id = ?1",
@@ -206,10 +299,12 @@ fn create_monitor(
     }
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
+    let thresholds_json = serde_json::to_string(&thresholds)
+        .map_err(|error| AppError::Validation(format!("Invalid monitoring thresholds: {error}")))?;
     conn.execute(
         "INSERT INTO monitor_definitions
-         (id, session_id, provider_id, monitor_kind, interface_name, display_name, interval_seconds, retention_hours, enabled, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)",
+         (id, session_id, provider_id, monitor_kind, interface_name, display_name, interval_seconds, retention_hours, enabled, created_at, updated_at, thresholds_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9, ?10)",
         params![
             id,
             request.session_id,
@@ -220,6 +315,7 @@ fn create_monitor(
             request.interval_seconds,
             request.retention_hours,
             now,
+            thresholds_json,
         ],
     )
     .map_err(|error| match error {
@@ -319,8 +415,8 @@ pub fn delete_monitor_definition(db: State<'_, Database>, id: String) -> Result<
 fn load_monitor_run_config(conn: &Connection, id: &str) -> Result<MonitorRunConfig, AppError> {
     let mut config = conn
         .query_row(
-                    "SELECT m.id, m.session_id, m.provider_id, s.host, s.port, COALESCE(s.username, ''), s.authentication_method,
-                    s.credential_profile_id, s.private_key_reference, m.interface_name, m.retention_hours
+                    "SELECT m.id, m.session_id, m.provider_id, m.monitor_kind, s.host, s.port, COALESCE(s.username, ''), s.authentication_method,
+                    s.credential_profile_id, s.private_key_reference, m.interface_name, m.retention_hours, m.thresholds_json
              FROM monitor_definitions m JOIN sessions s ON s.id = m.session_id
              WHERE m.id = ?1 AND m.enabled = 1",
             params![id],
@@ -329,15 +425,18 @@ fn load_monitor_run_config(conn: &Connection, id: &str) -> Result<MonitorRunConf
                     monitor_id: row.get(0)?,
                     session_id: row.get(1)?,
                     provider_id: row.get(2)?,
-                    host: row.get(3)?,
-                    port: row.get(4)?,
-                    username: row.get(5)?,
-                    authentication_method: row.get(6)?,
-                    credential_profile_id: row.get(7)?,
-                    private_key_reference: row.get(8)?,
+                    monitor_kind: row.get(3)?,
+                    host: row.get(4)?,
+                    port: row.get(5)?,
+                    username: row.get(6)?,
+                    authentication_method: row.get(7)?,
+                    credential_profile_id: row.get(8)?,
+                    private_key_reference: row.get(9)?,
                     jump_host_ids: Vec::new(),
-                    interface_name: row.get(9)?,
-                    retention_hours: row.get(10)?,
+                    interface_name: row.get(10)?,
+                    retention_hours: row.get(11)?,
+                    thresholds: serde_json::from_str(&row.get::<_, String>(12)?)
+                        .unwrap_or_default(),
                 })
             },
         )
@@ -480,15 +579,16 @@ fn persist_sample(
                 )
         })
         .count();
-    let error_count = observations
-        .iter()
-        .filter(|interface| {
-            interface.input_errors.unwrap_or(0) > 0
-                || interface.output_errors.unwrap_or(0) > 0
-                || interface.input_discards.unwrap_or(0) > 0
-                || interface.output_discards.unwrap_or(0) > 0
-        })
-        .count();
+    let error_count = observations.iter().try_fold(0, |count, interface| {
+        Ok::<_, AppError>(
+            count
+                + usize::from(interface_counters_increased(
+                    conn,
+                    &config.monitor_id,
+                    interface,
+                )?),
+        )
+    })?;
     let status = if observations.is_empty() {
         "unknown"
     } else if down_count > 0 {
@@ -531,6 +631,364 @@ fn persist_sample(
         params![config.monitor_id, observed_at, config.retention_hours],
     )?;
     Ok(sample_id)
+}
+
+fn severity_rank(severity: Option<&str>) -> u8 {
+    match severity {
+        Some("critical") => 2,
+        Some("warning") => 1,
+        _ => 0,
+    }
+}
+
+fn open_incident_exists(
+    conn: &Connection,
+    monitor_id: &str,
+    fingerprint: &str,
+) -> Result<bool, AppError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM monitor_incidents
+         WHERE monitor_id = ?1 AND fingerprint = ?2 AND state != 'resolved')",
+        params![monitor_id, fingerprint],
+        |row| row.get(0),
+    )?)
+}
+
+fn threshold_severity(
+    value: Option<f64>,
+    warning: f64,
+    critical: f64,
+    incident_open: bool,
+) -> Option<&'static str> {
+    let value = value?;
+    if value >= critical {
+        Some("critical")
+    } else if value >= warning || (incident_open && value >= (warning - 5.0).max(0.0)) {
+        Some("warning")
+    } else {
+        None
+    }
+}
+
+fn sensor_severity(sensor: &DeviceSensorObservation, incident_open: bool) -> Option<&'static str> {
+    let reported = match sensor.status.as_str() {
+        "critical" => Some("critical"),
+        "warning" => Some("warning"),
+        _ => None,
+    };
+    let measured = match (
+        sensor.current_value,
+        sensor.warning_threshold,
+        sensor.critical_threshold,
+    ) {
+        (Some(value), Some(warning), Some(critical)) => {
+            threshold_severity(Some(value), warning, critical, incident_open)
+        }
+        _ => None,
+    };
+    if severity_rank(reported) >= severity_rank(measured) {
+        reported
+    } else {
+        measured
+    }
+}
+
+fn sync_device_incident(
+    conn: &Connection,
+    config: &MonitorRunConfig,
+    observed_at: &str,
+    fingerprint: &str,
+    severity: Option<&str>,
+    title: &str,
+    details: &str,
+) -> Result<(), AppError> {
+    if let Some(severity) = severity {
+        let updated = conn.execute(
+            "UPDATE monitor_incidents SET severity = ?1, title = ?2, details = ?3,
+                    last_seen_at = ?4, occurrence_count = occurrence_count + 1
+             WHERE monitor_id = ?5 AND fingerprint = ?6 AND state != 'resolved'",
+            params![
+                severity,
+                title,
+                details,
+                observed_at,
+                config.monitor_id,
+                fingerprint
+            ],
+        )?;
+        if updated == 0 {
+            conn.execute(
+                "INSERT INTO monitor_incidents
+                 (id, monitor_id, fingerprint, severity, state, title, details, started_at, last_seen_at)
+                 VALUES (?1, ?2, ?3, ?4, 'open', ?5, ?6, ?7, ?7)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    config.monitor_id,
+                    fingerprint,
+                    severity,
+                    title,
+                    details,
+                    observed_at
+                ],
+            )?;
+        }
+    } else {
+        conn.execute(
+            "UPDATE monitor_incidents SET state = 'resolved', resolved_at = ?1, last_seen_at = ?1
+             WHERE monitor_id = ?2 AND fingerprint = ?3 AND state != 'resolved'",
+            params![observed_at, config.monitor_id, fingerprint],
+        )?;
+    }
+    Ok(())
+}
+
+fn persist_device_sample(
+    conn: &Connection,
+    config: &MonitorRunConfig,
+    observed_at: &str,
+    duration_ms: i64,
+    raw_output: &str,
+    observation: &DeviceObservation,
+) -> Result<i64, AppError> {
+    let previous_uptime = conn
+        .query_row(
+            "SELECT device.uptime_seconds
+             FROM device_samples device
+             JOIN monitor_samples sample ON sample.id = device.sample_id
+             WHERE sample.monitor_id = ?1 AND device.uptime_seconds IS NOT NULL
+             ORDER BY sample.observed_at DESC, sample.id DESC LIMIT 1",
+            params![config.monitor_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?;
+    let reboot_detected = matches!(
+        (previous_uptime, observation.uptime_seconds),
+        (Some(previous), Some(current)) if current < previous
+    );
+
+    let cpu_fingerprint = format!("{}:device-cpu", config.provider_id);
+    let memory_fingerprint = format!("{}:device-memory", config.provider_id);
+    let cpu_incident_open = open_incident_exists(conn, &config.monitor_id, &cpu_fingerprint)?;
+    let memory_incident_open = open_incident_exists(conn, &config.monitor_id, &memory_fingerprint)?;
+    let cpu_severity = threshold_severity(
+        observation.cpu_percent,
+        config.thresholds.cpu_warning_percent,
+        config.thresholds.cpu_critical_percent,
+        cpu_incident_open,
+    );
+    let memory_severity = threshold_severity(
+        observation.memory_percent,
+        config.thresholds.memory_warning_percent,
+        config.thresholds.memory_critical_percent,
+        memory_incident_open,
+    );
+    let cpu_health_severity = cpu_severity
+        .or_else(|| (observation.cpu_percent.is_none() && cpu_incident_open).then_some("warning"));
+    let memory_health_severity = memory_severity.or_else(|| {
+        (observation.memory_percent.is_none() && memory_incident_open).then_some("warning")
+    });
+    let mut sensor_assessments = Vec::with_capacity(observation.sensors.len());
+    for sensor in &observation.sensors {
+        let fingerprint = format!(
+            "{}:device-sensor:{}:{}",
+            config.provider_id,
+            sensor.kind.as_str(),
+            sensor.name
+        );
+        let severity = sensor_severity(
+            sensor,
+            open_incident_exists(conn, &config.monitor_id, &fingerprint)?,
+        );
+        sensor_assessments.push((sensor, fingerprint, severity));
+    }
+
+    let worst_rank = sensor_assessments
+        .iter()
+        .map(|(_, _, severity)| severity_rank(*severity))
+        .chain([
+            severity_rank(cpu_health_severity),
+            severity_rank(memory_health_severity),
+        ])
+        .max()
+        .unwrap_or(0);
+    let has_available_metrics = observation.cpu_percent.is_some()
+        || observation.memory_percent.is_some()
+        || observation.uptime_seconds.is_some()
+        || !observation.sensors.is_empty();
+    let status = if reboot_detected || worst_rank == 2 {
+        "critical"
+    } else if worst_rank == 1 {
+        "warning"
+    } else if has_available_metrics {
+        "healthy"
+    } else {
+        "unknown"
+    };
+    let environment_status = match sensor_assessments
+        .iter()
+        .map(|(_, _, severity)| severity_rank(*severity))
+        .max()
+        .unwrap_or(0)
+    {
+        2 => "critical",
+        1 => "warning",
+        _ if observation.sensors.is_empty() => "unknown",
+        _ => "healthy",
+    };
+    let summary = serde_json::json!({
+        "cpuPercent": observation.cpu_percent,
+        "memoryPercent": observation.memory_percent,
+        "uptimeSeconds": observation.uptime_seconds,
+        "environmentStatus": environment_status,
+        "sensorCount": observation.sensors.len(),
+        "rebootDetected": reboot_detected,
+        "unavailableMetrics": observation.unavailable_metrics,
+    });
+    conn.execute(
+        "INSERT INTO monitor_samples (monitor_id, observed_at, status, duration_ms, summary_json, raw_output)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            config.monitor_id,
+            observed_at,
+            status,
+            duration_ms,
+            summary.to_string(),
+            raw_output
+        ],
+    )?;
+    let sample_id = conn.last_insert_rowid();
+    conn.execute(
+        "INSERT INTO device_samples
+         (sample_id, reachability_status, cpu_percent, memory_percent, memory_used_bytes,
+          memory_available_bytes, uptime_seconds, environment_status, reboot_detected,
+          unavailable_metrics_json)
+         VALUES (?1, 'reachable', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            sample_id,
+            observation.cpu_percent,
+            observation.memory_percent,
+            observation.memory_used_bytes,
+            observation.memory_available_bytes,
+            observation.uptime_seconds,
+            environment_status,
+            i64::from(reboot_detected),
+            serde_json::to_string(&observation.unavailable_metrics).unwrap_or_else(|_| "[]".into())
+        ],
+    )?;
+    for (sensor, _, severity) in &sensor_assessments {
+        let persisted_status = severity.unwrap_or(sensor.status.as_str());
+        conn.execute(
+            "INSERT INTO device_sensor_samples
+             (sample_id, sensor_type, sensor_name, status, current_value, unit,
+              warning_threshold, critical_threshold, details_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                sample_id,
+                sensor.kind.as_str(),
+                sensor.name,
+                persisted_status,
+                sensor.current_value,
+                sensor.unit,
+                sensor.warning_threshold,
+                sensor.critical_threshold,
+                sensor.details.to_string()
+            ],
+        )?;
+    }
+
+    if observation.cpu_percent.is_some() {
+        sync_device_incident(
+            conn,
+            config,
+            observed_at,
+            &cpu_fingerprint,
+            cpu_severity,
+            "High device CPU utilization",
+            &format!("CPU utilization is {:?}%", observation.cpu_percent),
+        )?;
+    }
+    if observation.memory_percent.is_some() {
+        sync_device_incident(
+            conn,
+            config,
+            observed_at,
+            &memory_fingerprint,
+            memory_severity,
+            "High device memory utilization",
+            &format!("Memory utilization is {:?}%", observation.memory_percent),
+        )?;
+    }
+    for (sensor, fingerprint, severity) in sensor_assessments {
+        sync_device_incident(
+            conn,
+            config,
+            observed_at,
+            &fingerprint,
+            severity,
+            &format!("{} sensor {}", sensor.kind.as_str(), sensor.name),
+            &format!(
+                "Sensor status is {} with value {:?} {:?}",
+                sensor.status, sensor.current_value, sensor.unit
+            ),
+        )?;
+    }
+    if observation.uptime_seconds.is_some() {
+        sync_device_incident(
+            conn,
+            config,
+            observed_at,
+            &format!("{}:device-reboot", config.provider_id),
+            reboot_detected.then_some("critical"),
+            "Device reboot detected",
+            "Reported uptime decreased from the previous successful device sample",
+        )?;
+    }
+    resolve_execution_incident(conn, config, observed_at)?;
+    conn.execute(
+        "DELETE FROM monitor_samples WHERE monitor_id = ?1
+         AND julianday(observed_at) < julianday(?2, '-' || ?3 || ' hours')",
+        params![config.monitor_id, observed_at, config.retention_hours],
+    )?;
+    Ok(sample_id)
+}
+
+fn interface_counters_increased(
+    conn: &Connection,
+    monitor_id: &str,
+    current: &InterfaceObservation,
+) -> Result<bool, AppError> {
+    let previous = conn
+        .query_row(
+            "SELECT i.input_errors, i.output_errors, i.input_discards, i.output_discards
+             FROM interface_samples i
+             JOIN monitor_samples sample ON sample.id = i.sample_id
+             WHERE sample.monitor_id = ?1 AND i.interface_name = ?2
+             ORDER BY sample.observed_at DESC, sample.id DESC
+             LIMIT 1",
+            params![monitor_id, current.name],
+            |row| {
+                Ok([
+                    row.get::<_, Option<i64>>(0)?.unwrap_or(0),
+                    row.get::<_, Option<i64>>(1)?.unwrap_or(0),
+                    row.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                    row.get::<_, Option<i64>>(3)?.unwrap_or(0),
+                ])
+            },
+        )
+        .optional()?;
+    let Some(previous) = previous else {
+        return Ok(false);
+    };
+    let current = [
+        current.input_errors.unwrap_or(0),
+        current.output_errors.unwrap_or(0),
+        current.input_discards.unwrap_or(0),
+        current.output_discards.unwrap_or(0),
+    ];
+    Ok(current
+        .iter()
+        .zip(previous)
+        .any(|(current, previous)| *current > previous))
 }
 
 fn persist_failed_sample(
@@ -804,6 +1262,47 @@ async fn execute_monitor(
     }
     let host = super::terminal::validate_ssh_endpoint(&config.host, config.port)?;
     let connection = open_monitor_connection(db, config, &host).await?;
+    if config.monitor_kind == "device" {
+        let mut outputs = BTreeMap::new();
+        let mut raw_sections = Vec::new();
+        for command in crate::providers::device_monitor::commands(&config.provider_id)? {
+            let output = super::diagnostics::execute_bounded_ssh_command(
+                &connection.session,
+                command.command,
+                &AtomicBool::new(false),
+            )
+            .await;
+            if output.status == "completed" {
+                raw_sections.push(format!("{}:\n{}", command.metric, output.stdout));
+                outputs.insert(command.metric.to_string(), output.stdout);
+            } else {
+                raw_sections.push(format!(
+                    "{}: unavailable ({})",
+                    command.metric,
+                    output
+                        .error
+                        .unwrap_or_else(|| "provider command was not accepted".into())
+                ));
+            }
+        }
+        let observation = crate::providers::device_monitor::parse(&config.provider_id, &outputs)?;
+        let observed_at = chrono::Utc::now().to_rfc3339();
+        let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        persist_device_sample(
+            &db.conn(),
+            config,
+            &observed_at,
+            duration_ms,
+            &raw_sections.join("\n\n"),
+            &observation,
+        )?;
+        return Ok(());
+    }
+    if config.monitor_kind != "interfaces" {
+        return Err(AppError::Validation(
+            "The monitor has an unsupported scope".into(),
+        ));
+    }
     let commands = monitor_commands(&config.provider_id, config.interface_name.as_deref())?;
     let output = super::diagnostics::execute_bounded_ssh_command(
         &connection.session,
@@ -881,10 +1380,16 @@ mod tests {
     use super::{
         acquire_monitor_run_lease, complete_monitor_run, create_monitor, is_transient_ssh_error,
         load_monitor_run_config, mark_monitor_run_started, monitor_by_id, monitor_commands,
-        normalize_log_output, persist_failed_sample, persist_sample, queue_monitor_run,
-        run_monitor_by_id, CreateMonitorRequest,
+        normalize_log_output, persist_device_sample, persist_failed_sample, persist_sample,
+        queue_monitor_run, run_monitor_by_id, CreateMonitorRequest, DeviceThresholds,
     };
-    use crate::{providers::arista_eos::parse_interfaces, AppError, Database};
+    use crate::{
+        providers::{
+            arista_eos::parse_interfaces,
+            device_monitor::{DeviceObservation, DeviceSensorObservation, SensorKind},
+        },
+        AppError, Database,
+    };
 
     #[test]
     fn creates_only_allowlisted_bounded_ssh_monitors() {
@@ -905,10 +1410,11 @@ mod tests {
             session_id,
             provider_id: "arista-eos".into(),
             monitor_kind: "interfaces".into(),
-            interface_name: "Ethernet15".into(),
+            interface_name: Some("Ethernet15".into()),
             display_name: "Leaf interfaces".into(),
             interval_seconds: 60,
             retention_hours: 168,
+            thresholds: None,
         };
         let monitor = create_monitor(&conn, &request).unwrap();
         assert_eq!(monitor.session_name, "Leaf 1");
@@ -929,6 +1435,43 @@ mod tests {
         assert!(monitor_commands("arista-eos", Some("-all")).is_err());
         assert!(monitor_commands("arista-eos", Some(&"a".repeat(65))).is_err());
         assert!(monitor_commands("arista-eos", None).is_err());
+
+        let device_request = CreateMonitorRequest {
+            session_id: request.session_id.clone(),
+            provider_id: "arista-eos".into(),
+            monitor_kind: "device".into(),
+            interface_name: None,
+            display_name: "Leaf device".into(),
+            interval_seconds: 60,
+            retention_hours: 168,
+            thresholds: Some(DeviceThresholds {
+                cpu_warning_percent: 75.0,
+                cpu_critical_percent: 90.0,
+                memory_warning_percent: 80.0,
+                memory_critical_percent: 92.0,
+            }),
+        };
+        let device_monitor = create_monitor(&conn, &device_request).unwrap();
+        assert_eq!(device_monitor.monitor_kind, "device");
+        assert_eq!(device_monitor.interface_name, None);
+        assert_eq!(device_monitor.thresholds.cpu_warning_percent, 75.0);
+        assert!(create_monitor(&conn, &device_request).is_err());
+
+        let invalid_thresholds = CreateMonitorRequest {
+            session_id: request.session_id.clone(),
+            provider_id: "cisco-ios".into(),
+            monitor_kind: "device".into(),
+            interface_name: None,
+            display_name: "Invalid thresholds".into(),
+            interval_seconds: 60,
+            retention_hours: 168,
+            thresholds: Some(DeviceThresholds {
+                cpu_warning_percent: 95.0,
+                cpu_critical_percent: 90.0,
+                ..DeviceThresholds::default()
+            }),
+        };
+        assert!(create_monitor(&conn, &invalid_thresholds).is_err());
 
         drop(conn);
         drop(db);
@@ -1135,10 +1678,11 @@ mod tests {
                     session_id,
                     provider_id: "arista-eos".into(),
                     monitor_kind: "interfaces".into(),
-                    interface_name: "Ethernet1".into(),
+                    interface_name: Some("Ethernet1".into()),
                     display_name: "Leaf interfaces".into(),
                     interval_seconds: 60,
                     retention_hours: 24,
+                    thresholds: None,
                 },
             )
             .unwrap()
@@ -1160,9 +1704,14 @@ mod tests {
         persist_sample(&db.conn(), &config, &observed_at, 12, "{}", &down, 2).unwrap();
         persist_sample(&db.conn(), &config, &observed_at, 13, "{}", &down, 2).unwrap();
         let healthy = parse_interfaces(
-            r#"{"interfaces":{"Ethernet1":{"adminStatus":"enabled","lineProtocolStatus":"up","interfaceCounters":{}}}}"#,
+            r#"{"interfaces":{"Ethernet1":{"adminStatus":"enabled","lineProtocolStatus":"up","interfaceCounters":{"inErrors":2}}}}"#,
         ).unwrap();
         persist_sample(&db.conn(), &config, &observed_at, 14, "{}", &healthy, 0).unwrap();
+        let increased = parse_interfaces(
+            r#"{"interfaces":{"Ethernet1":{"adminStatus":"enabled","lineProtocolStatus":"up","interfaceCounters":{"inErrors":3}}}}"#,
+        ).unwrap();
+        persist_sample(&db.conn(), &config, &observed_at, 15, "{}", &increased, 0).unwrap();
+        persist_sample(&db.conn(), &config, &observed_at, 16, "{}", &increased, 0).unwrap();
 
         let conn = db.conn();
         assert_eq!(
@@ -1172,7 +1721,7 @@ mod tests {
                 |row| row.get::<_, i64>(0)
             )
             .unwrap(),
-            3
+            5
         );
         assert_eq!(
             conn.query_row(
@@ -1181,7 +1730,7 @@ mod tests {
                 |row| row.get::<_, i64>(0)
             )
             .unwrap(),
-            3
+            5
         );
         assert_eq!(
             conn.query_row(
@@ -1191,7 +1740,26 @@ mod tests {
                 |row| row.get::<_, i64>(0),
             )
             .unwrap(),
+            1
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT COUNT(*) FROM monitor_incidents
+                 WHERE monitor_id = ?1 AND state = 'resolved'",
+                rusqlite::params![monitor_id],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
             2
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT status FROM monitor_samples WHERE monitor_id = ?1 ORDER BY id DESC LIMIT 1",
+                rusqlite::params![monitor_id],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap(),
+            "healthy"
         );
         assert_eq!(
             conn.query_row(
@@ -1205,12 +1773,194 @@ mod tests {
         );
         drop(conn);
 
+        db.conn()
+            .execute(
+                "UPDATE monitor_samples SET observed_at = datetime('now', '-10 minutes')
+                 WHERE monitor_id = ?1",
+                rusqlite::params![monitor_id],
+            )
+            .unwrap();
+        let stale = monitor_by_id(&db.conn(), &monitor_id).unwrap();
+        assert_eq!(stale.latest_status.as_deref(), Some("unknown"));
+        assert!(stale.is_stale);
+
         let long_error = AppError::Validation("x".repeat(3_000));
         persist_failed_sample(&db.conn(), &config, Instant::now(), &long_error).unwrap();
         let failure: (String, i64) = db.conn().query_row(
             "SELECT status, length(error) FROM monitor_samples WHERE monitor_id = ?1 ORDER BY id DESC LIMIT 1",
             rusqlite::params![monitor_id], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
         assert_eq!(failure, ("failed".into(), 2_048));
+
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn persists_device_health_with_hysteresis_recovery_and_reboot_detection() {
+        let path = std::env::temp_dir().join(format!(
+            "sessiondock-device-monitor-samples-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let db = Database::new(&path).unwrap();
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let monitor_id = {
+            let conn = db.conn();
+            conn.execute(
+                "INSERT INTO sessions (id, name, host, port, protocol, username, authentication_method, created_at, updated_at)
+                 VALUES (?1, 'Core 1', '192.0.2.20', 22, 'ssh', 'admin', 'agent', datetime('now'), datetime('now'))",
+                params![session_id],
+            )
+            .unwrap();
+            create_monitor(
+                &conn,
+                &CreateMonitorRequest {
+                    session_id,
+                    provider_id: "arista-eos".into(),
+                    monitor_kind: "device".into(),
+                    interface_name: None,
+                    display_name: "Core device".into(),
+                    interval_seconds: 60,
+                    retention_hours: 24,
+                    thresholds: None,
+                },
+            )
+            .unwrap()
+            .id
+        };
+        let config = load_monitor_run_config(&db.conn(), &monitor_id).unwrap();
+        let sensor = DeviceSensorObservation {
+            kind: SensorKind::Fan,
+            name: "Fan1".into(),
+            status: "healthy".into(),
+            current_value: Some(7_200.0),
+            unit: Some("rpm".into()),
+            warning_threshold: None,
+            critical_threshold: None,
+            details: serde_json::json!({"status": "ok"}),
+        };
+        let observed_at = chrono::Utc::now().to_rfc3339();
+        let first = DeviceObservation {
+            cpu_percent: Some(85.0),
+            memory_percent: Some(60.0),
+            memory_used_bytes: Some(600),
+            memory_available_bytes: Some(400),
+            uptime_seconds: Some(1_000),
+            sensors: vec![sensor],
+            unavailable_metrics: Vec::new(),
+        };
+        persist_device_sample(&db.conn(), &config, &observed_at, 10, "fixture", &first).unwrap();
+        let first_status: (String, i64) = db
+            .conn()
+            .query_row(
+                "SELECT sample.status, device.reboot_detected FROM monitor_samples sample
+                 JOIN device_samples device ON device.sample_id = sample.id
+                 WHERE sample.monitor_id = ?1 ORDER BY sample.id DESC LIMIT 1",
+                params![monitor_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(first_status, ("warning".into(), 0));
+
+        let mut recovering = first;
+        recovering.cpu_percent = None;
+        recovering.unavailable_metrics = vec!["cpu".into()];
+        persist_device_sample(
+            &db.conn(),
+            &config,
+            &observed_at,
+            10,
+            "partial fixture",
+            &recovering,
+        )
+        .unwrap();
+        let unavailable_state: (String, String) = db
+            .conn()
+            .query_row(
+                "SELECT sample.status, incident.state FROM monitor_samples sample
+                 JOIN monitor_incidents incident ON incident.monitor_id = sample.monitor_id
+                 WHERE sample.monitor_id = ?1 AND incident.fingerprint LIKE '%:device-cpu'
+                 ORDER BY sample.id DESC LIMIT 1",
+                params![monitor_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(unavailable_state, ("warning".into(), "open".into()));
+
+        recovering.cpu_percent = Some(76.0);
+        recovering.unavailable_metrics.clear();
+        persist_device_sample(
+            &db.conn(),
+            &config,
+            &observed_at,
+            10,
+            "fixture",
+            &recovering,
+        )
+        .unwrap();
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT status FROM monitor_samples WHERE monitor_id = ?1 ORDER BY id DESC LIMIT 1",
+                    params![monitor_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .unwrap(),
+            "warning"
+        );
+
+        recovering.cpu_percent = Some(74.0);
+        persist_device_sample(
+            &db.conn(),
+            &config,
+            &observed_at,
+            10,
+            "fixture",
+            &recovering,
+        )
+        .unwrap();
+        let cpu_incident_state: String = db
+            .conn()
+            .query_row(
+                "SELECT state FROM monitor_incidents WHERE monitor_id = ?1 AND fingerprint LIKE '%:device-cpu'",
+                params![monitor_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(cpu_incident_state, "resolved");
+
+        recovering.uptime_seconds = Some(50);
+        persist_device_sample(
+            &db.conn(),
+            &config,
+            &observed_at,
+            10,
+            "fixture",
+            &recovering,
+        )
+        .unwrap();
+        let reboot: (String, i64) = db
+            .conn()
+            .query_row(
+                "SELECT sample.status, device.reboot_detected FROM monitor_samples sample
+                 JOIN device_samples device ON device.sample_id = sample.id
+                 WHERE sample.monitor_id = ?1 ORDER BY sample.id DESC LIMIT 1",
+                params![monitor_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(reboot, ("critical".into(), 1));
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM device_sensor_samples sensor
+                     JOIN monitor_samples sample ON sample.id = sensor.sample_id
+                     WHERE sample.monitor_id = ?1",
+                    params![monitor_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            5
+        );
 
         drop(db);
         std::fs::remove_file(path).unwrap();
@@ -1237,10 +1987,11 @@ mod tests {
                     session_id,
                     provider_id: "arista-eos".into(),
                     monitor_kind: "interfaces".into(),
-                    interface_name: "Ethernet1".into(),
+                    interface_name: Some("Ethernet1".into()),
                     display_name: "Incomplete monitor".into(),
                     interval_seconds: 60,
                     retention_hours: 24,
+                    thresholds: None,
                 },
             )
             .unwrap()

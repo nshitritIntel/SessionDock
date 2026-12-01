@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -45,7 +45,36 @@ pub struct InterfaceSnapshot {
 pub struct MonitorSampleDetail {
     sample: MonitorSample,
     interfaces: Vec<InterfaceSnapshot>,
+    device: Option<DeviceSnapshot>,
     raw_output: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSnapshot {
+    reachability_status: String,
+    cpu_percent: Option<f64>,
+    memory_percent: Option<f64>,
+    memory_used_bytes: Option<i64>,
+    memory_available_bytes: Option<i64>,
+    uptime_seconds: Option<i64>,
+    environment_status: String,
+    reboot_detected: bool,
+    unavailable_metrics: Vec<String>,
+    sensors: Vec<DeviceSensorSnapshot>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSensorSnapshot {
+    sensor_type: String,
+    name: String,
+    status: String,
+    current_value: Option<f64>,
+    unit: Option<String>,
+    warning_threshold: Option<f64>,
+    critical_threshold: Option<f64>,
+    details: serde_json::Value,
 }
 
 #[derive(Serialize)]
@@ -151,6 +180,61 @@ fn interfaces_for_sample(
     })?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(AppError::Database)
+}
+
+fn device_for_sample(
+    conn: &Connection,
+    sample_id: i64,
+) -> Result<Option<DeviceSnapshot>, AppError> {
+    let device = conn
+        .query_row(
+            "SELECT reachability_status, cpu_percent, memory_percent, memory_used_bytes,
+                    memory_available_bytes, uptime_seconds, environment_status, reboot_detected,
+                    unavailable_metrics_json
+             FROM device_samples WHERE sample_id = ?1",
+            params![sample_id],
+            |row| {
+                let unavailable_json: String = row.get(8)?;
+                Ok(DeviceSnapshot {
+                    reachability_status: row.get(0)?,
+                    cpu_percent: row.get(1)?,
+                    memory_percent: row.get(2)?,
+                    memory_used_bytes: row.get(3)?,
+                    memory_available_bytes: row.get(4)?,
+                    uptime_seconds: row.get(5)?,
+                    environment_status: row.get(6)?,
+                    reboot_detected: row.get::<_, i64>(7)? != 0,
+                    unavailable_metrics: serde_json::from_str(&unavailable_json)
+                        .unwrap_or_default(),
+                    sensors: Vec::new(),
+                })
+            },
+        )
+        .optional()?;
+    let Some(mut device) = device else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare(
+        "SELECT sensor_type, sensor_name, status, current_value, unit, warning_threshold,
+                critical_threshold, details_json
+         FROM device_sensor_samples WHERE sample_id = ?1 ORDER BY sensor_type, sensor_name",
+    )?;
+    device.sensors = statement
+        .query_map(params![sample_id], |row| {
+            let details_json: String = row.get(7)?;
+            Ok(DeviceSensorSnapshot {
+                sensor_type: row.get(0)?,
+                name: row.get(1)?,
+                status: row.get(2)?,
+                current_value: row.get(3)?,
+                unit: row.get(4)?,
+                warning_threshold: row.get(5)?,
+                critical_threshold: row.get(6)?,
+                details: serde_json::from_str(&details_json).unwrap_or(serde_json::Value::Null),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(device))
 }
 
 fn baseline_by_id(conn: &Connection, id: &str) -> Result<MonitorBaseline, AppError> {
@@ -261,6 +345,7 @@ pub fn get_monitor_sample_detail(
             other => AppError::Database(other),
         })?;
     let interfaces = interfaces_for_sample(&conn, sample_id)?;
+    let device = device_for_sample(&conn, sample_id)?;
     let raw_output = conn.query_row(
         "SELECT raw_output FROM monitor_samples WHERE id = ?1",
         params![sample_id],
@@ -269,6 +354,7 @@ pub fn get_monitor_sample_detail(
     Ok(MonitorSampleDetail {
         sample,
         interfaces,
+        device,
         raw_output,
     })
 }
@@ -553,8 +639,8 @@ fn compare_snapshots(
 #[cfg(test)]
 mod tests {
     use super::{
-        capture_baseline, compare_snapshots, create_maintenance_marker, set_incident_acknowledged,
-        CreateMaintenanceMarkerRequest, InterfaceSnapshot,
+        capture_baseline, compare_snapshots, create_maintenance_marker, device_for_sample,
+        set_incident_acknowledged, CreateMaintenanceMarkerRequest, InterfaceSnapshot,
     };
     use crate::Database;
 
@@ -583,6 +669,63 @@ mod tests {
         assert_eq!(added, vec!["Ethernet3"]);
         assert_eq!(removed, vec!["Ethernet2"]);
         assert_eq!(changed, vec!["Ethernet1"]);
+    }
+
+    #[test]
+    fn loads_device_sample_and_sensor_details() {
+        let path = std::env::temp_dir().join(format!(
+            "sessiondock-monitor-device-data-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let db = Database::new(&path).unwrap();
+        let session_id = uuid::Uuid::new_v4().to_string();
+        let monitor_id = uuid::Uuid::new_v4().to_string();
+        let conn = db.conn();
+        conn.execute(
+            "INSERT INTO sessions (id, name, host, protocol, authentication_method, created_at, updated_at)
+             VALUES (?1, 'Core', '192.0.2.30', 'ssh', 'agent', datetime('now'), datetime('now'))",
+            rusqlite::params![session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO monitor_definitions (id, session_id, provider_id, monitor_kind, display_name, interval_seconds)
+             VALUES (?1, ?2, 'arista-eos', 'device', 'Device', 60)",
+            rusqlite::params![monitor_id, session_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO monitor_samples (monitor_id, observed_at, status, duration_ms)
+             VALUES (?1, '2026-01-01T00:00:00Z', 'healthy', 1)",
+            rusqlite::params![monitor_id],
+        )
+        .unwrap();
+        let sample_id = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO device_samples
+             (sample_id, reachability_status, cpu_percent, memory_percent, uptime_seconds,
+              environment_status, unavailable_metrics_json)
+             VALUES (?1, 'reachable', 15.5, 42.0, 3600, 'healthy', '[\"power_supply\"]')",
+            rusqlite::params![sample_id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO device_sensor_samples
+             (sample_id, sensor_type, sensor_name, status, current_value, unit)
+             VALUES (?1, 'temperature', 'Inlet', 'healthy', 33.0, 'celsius')",
+            rusqlite::params![sample_id],
+        )
+        .unwrap();
+
+        let device = device_for_sample(&conn, sample_id).unwrap().unwrap();
+        assert_eq!(device.cpu_percent, Some(15.5));
+        assert_eq!(device.uptime_seconds, Some(3_600));
+        assert_eq!(device.unavailable_metrics, vec!["power_supply"]);
+        assert_eq!(device.sensors.len(), 1);
+        assert_eq!(device.sensors[0].name, "Inlet");
+
+        drop(conn);
+        drop(db);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

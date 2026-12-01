@@ -132,6 +132,14 @@ User-created terminal logs are a separate, explicitly enabled feature. They cont
 - Exact password values are replaced in displayed stdout/stderr on a best-effort basis. Transformed, encoded, fragmented, or otherwise altered values may evade redaction. Users must not treat output redaction as a substitute for avoiding secret output.
 - Credential profile names and usernames are metadata stored in SQLite and may appear in validation errors. Passwords and private-key passphrases remain OS-vault-only.
 
+### Network Health Monitoring
+
+- Monitor requests contain a supported provider identifier, a fixed scope, validated interface metadata, and numeric thresholds. Rust selects all SSH commands from provider-owned read-only allowlists; the frontend cannot submit command text.
+- Interface health compares cumulative error and discard counters with the previous sample. Historical nonzero totals do not remain active warnings unless a counter increases again.
+- Entire-device collection runs bounded environment, CPU, memory, and uptime commands independently. Unsupported metrics are persisted as unavailable and reported as Unknown rather than as a hardware failure.
+- SSH negotiation, authentication, and transport failures create collection incidents separately from CPU, memory, sensor, power, fan, temperature, and reboot incidents. A reboot is inferred only when a reliable current uptime is lower than a prior successful uptime.
+- Retained raw monitoring output can contain infrastructure metadata. It remains local in SQLite under the configured retention period, is shown only in Network Health, and is never uploaded by SessionDock.
+
 ### Automatic Reconnect
 
 - Automatic reconnect is disabled by default and configured per saved session.
