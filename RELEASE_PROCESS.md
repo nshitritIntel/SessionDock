@@ -11,10 +11,10 @@ Only the repository owner can authorize a production merge, production preparati
 
 ## Branch Strategy
 
-- `main`: protected production source.
+- `master`: current authoritative protected production source and default branch.
 - `develop`: protected integration source and normal Dev-build branch.
 - `feature/*`, `fix/*`, `chore/*`: short-lived pull-request branches.
-- `master`: current production branch during migration; preserve it until the owner confirms cutover.
+- `main`: reserved future production branch name; it does not currently exist.
 
 ### Owner-Controlled Migration From master
 
@@ -31,7 +31,7 @@ Do not perform these steps through an AI agent without explicit owner approval:
 
 Repository code cannot activate or verify these settings. The owner must configure them in GitHub and test denial behavior.
 
-### Branch Rules For main
+### Branch Rules For master
 
 - Require a pull request and at least one owner review.
 - Require review from Code Owners when configured.
@@ -42,7 +42,7 @@ Repository code cannot activate or verify these settings. The owner must configu
 - Restrict direct pushes to the owner-controlled merge path.
 - Do not permit administrators or automation to bypass unintentionally.
 
-Apply equivalent review/check rules to `develop`, but do not grant it production release authority.
+Apply equivalent review/check rules to `develop`, but do not grant it production release authority. If the owner later approves migration to `main`, configure and verify equivalent or stronger rules before changing the default branch.
 
 ### Tag Rules
 
@@ -78,7 +78,7 @@ Run `scripts/bump-version.ps1` on a development branch and verify `scripts/valid
 
 After the owner explicitly approves the release candidate:
 
-1. Open a pull request from `develop` to `main`.
+1. Open a pull request from `develop` to `master`.
 2. Review code, data compatibility, schema backup, security, changelog, and rollback plan.
 3. Run all required checks.
 4. Obtain explicit owner authorization to merge.
@@ -88,19 +88,19 @@ After the owner explicitly approves the release candidate:
 
 After the production merge receives separate preparation approval:
 
-1. Confirm version fields and changelog on `main`.
-2. Create a protected stable tag on the approved `main` commit.
+1. Confirm version fields and changelog on `master`.
+2. Create a protected stable tag on the approved `master` commit.
 3. Manually run **Prepare Production Release Draft**.
 4. Enter the tag and exact confirmation `PREPARE <tag>`.
 5. Approve the `production-build` environment deployment.
 
-The workflow verifies owner identity, stable SemVer, `main` ancestry, absence of an existing release, tests, dependency audits, updater secrets, and signatures. It creates a draft only. Drafts do not become the `/releases/latest/` production update feed.
+The workflow verifies owner identity, stable SemVer, `master` ancestry, absence of an existing release, tests, dependency audits, updater secrets, and signatures. It creates a draft only. Drafts do not become the `/releases/latest/` production update feed.
 
 If preparation fails after creating a partial draft, stop. Inspect it manually; do not rerun with replacement semantics or publish partial artifacts.
 
 ## Optional macOS Artifacts
 
-Run **macOS Release Artifacts** manually with `ADD MACOS <tag>`. The workflow requires owner identity, `production-build` approval, `main` ancestry, valid Apple credentials, and absence of existing macOS assets.
+Run **macOS Release Artifacts** manually with `ADD MACOS <tag>`. The workflow requires owner identity, `production-build` approval, `master` ancestry, valid Apple credentials, and absence of existing macOS assets.
 
 Windows publication does not have to wait for macOS. Adding macOS artifacts to an already published release is still a production modification and requires this explicit approval path.
 

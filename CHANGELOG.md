@@ -9,19 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add an independently installable SessionDock Dev edition with isolated application identity, data, WebView persistence, credentials, logs, branding, and manual Actions artifacts
+- Add an independently installable SessionDock Dev edition with isolated application identity, data, WebView persistence, credentials, logs, window labeling, and manual Actions artifacts
 - Add pre-migration SQLite backups, newer-schema rejection, Stable/Dev acceptance procedures, and documented recovery steps
 - Add permanent production-safety agent instructions and development, architecture, release, and rollback documentation
+- Add traceable Dev build information, generated prerelease package metadata, SHA-256 files, and 30-day artifact retention
 
 ### Changed
 
 - Separate owner-approved production draft preparation from final publication and require protected GitHub Environments for both production stages
-- Run CI across the transitional `master`, production `main`, and integration `develop` branches while pinning external GitHub Actions to immutable revisions
+- Keep `master` as the authoritative production branch until an owner-approved migration, and align production ancestry checks with the verified branch
+- Run CI across `master`, reserved future `main`, and integration `develop` while pinning external GitHub Actions to immutable revisions and supported action runtimes
 - Preserve published Windows installers and signatures in the committed `release/` archive through reviewed pull requests
 
 ### Security
 
-- Exclude the production updater and production signing credentials from Dev builds, isolate the Dev OS-vault service, and refuse release artifact replacement
+- Exclude the production updater and production signing credentials from Dev builds, clear inherited production updater trust, isolate the Dev OS-vault service, and refuse release artifact replacement
+- Patch the development-only `ws` dependency to remove the unbounded automatic-pong denial-of-service advisory
+- Enforce immutable action pins, read-only Dev permissions, manual production triggers, and the single authorized publication path in CI
 
 ## [2.1.2] - 2026-12-01
 

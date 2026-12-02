@@ -101,10 +101,22 @@ pub fn run() {
             app.manage(SerialManager::new());
             app.manage(VncProxyManager::new());
 
-            log::info!("SessionDock initialized. DB: {:?}", db_path);
+            let build_info = commands::build_info::current_build_info(
+                &app.package_info().version.to_string(),
+            );
+            log::info!(
+                "SessionDock initialized. edition={} version={} commit={} build={} channel={} DB={:?}",
+                build_info.edition,
+                build_info.version,
+                build_info.commit_sha,
+                build_info.build_number,
+                build_info.update_channel,
+                db_path
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::build_info::get_build_info,
             commands::sessions::create_session,
             commands::sessions::get_sessions,
             commands::sessions::get_session,

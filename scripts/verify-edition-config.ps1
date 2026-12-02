@@ -17,15 +17,20 @@ Assert-Equal $dev.productName "SessionDock Dev" "Dev product name is not isolate
 Assert-Equal $dev.identifier "com.sessiondock.app.dev" "Dev identifier is not isolated."
 Assert-Equal $dev.app.windows[0].title "SessionDock Dev" "Dev window title is not distinguishable."
 Assert-Equal $dev.bundle.createUpdaterArtifacts $false "Dev updater artifacts must remain disabled."
+Assert-Equal $dev.plugins.updater.pubkey "" "Dev must not inherit the Stable updater public key."
 
 if ($dev.plugins.updater.endpoints -contains $stable.plugins.updater.endpoints[0]) {
   throw "Dev must not reference the Stable updater endpoint."
 }
 
-foreach ($icon in $dev.bundle.icon) {
+if (Compare-Object @($dev.bundle.icon) @($stable.bundle.icon)) {
+  throw "Dev must preserve the existing application icons."
+}
+
+foreach ($icon in $stable.bundle.icon) {
   $iconPath = Join-Path "src-tauri" $icon
   if (-not (Test-Path $iconPath -PathType Leaf)) {
-    throw "Dev icon is missing: $iconPath"
+    throw "Application icon is missing: $iconPath"
   }
 }
 
@@ -39,4 +44,4 @@ if ($librarySource -notmatch 'not\(feature = "dev-edition"\)' -or $librarySource
   throw "Dev updater exclusion is missing."
 }
 
-Write-Host "Stable and Dev identities, storage roots, vault namespaces, icons, and updater channels are isolated."
+Write-Host "Stable and Dev identities, storage roots, vault namespaces, and updater channels are isolated; application icons are preserved."

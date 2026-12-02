@@ -1,4 +1,5 @@
 pub mod bmc;
+pub mod build_info;
 pub mod credentials;
 pub mod data;
 pub mod diagnostics;

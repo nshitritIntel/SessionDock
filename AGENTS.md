@@ -5,9 +5,10 @@ These instructions apply to every human or AI-assisted change in this repository
 ## Production Safety
 
 - Treat existing SessionDock users, credentials, sessions, monitoring data, and update access as production-critical.
-- Perform normal work on `develop`, `feature/*`, `fix/*`, or `chore/*`, never directly on `main`.
-- During the branch migration, treat both `master` and `main` as production branches.
+- Perform normal work on `develop`, `feature/*`, `fix/*`, or `chore/*`, never directly on the authoritative production branch `master`.
+- If the owner approves a future migration to `main`, treat both `master` and `main` as production branches until the migration is verified complete.
 - Never merge into a production branch without explicit approval from the repository owner.
+- Never create, move, or delete a production release tag without explicit owner authorization.
 - Never publish, edit, replace, retag, or delete a production release without separate explicit owner approval.
 - Approval to merge is not approval to publish. Passing tests, an approved pull request, or a prepared draft is not publication approval.
 - Never trigger a production workflow, change the production updater feed, or deploy a development artifact to Stable users during ordinary development.
@@ -19,6 +20,7 @@ These instructions apply to every human or AI-assisted change in this repository
 - Preserve Stable identity: `SessionDock`, `com.sessiondock.app`, vault service `sessiondock`, and the existing signed updater endpoint.
 - Preserve Dev identity: `SessionDock Dev`, `com.sessiondock.app.dev`, Cargo feature `dev-edition`, and vault service `sessiondock-dev`.
 - Dev builds must not register the production updater or use production signing/notarization secrets.
+- Do not enable Dev automatic updates until private authenticated distribution, a separate Dev signing key, and cross-channel rejection tests are verified.
 - Keep Stable and Dev databases, WebView storage, settings, cache, logs, monitor workers, and credentials isolated.
 - Do not copy Stable credentials, private keys, databases, or WebView storage into Dev automatically.
 - Use explicit credential-free export/import when sample production metadata is needed in Dev.
@@ -38,9 +40,12 @@ These instructions apply to every human or AI-assisted change in this repository
 - Respect existing architecture and project skills under `.github/skills/`.
 - Keep changes focused; do not redesign unrelated product behavior during infrastructure work.
 - Run relevant frontend, Rust, security, packaging, and isolation checks before proposing a release.
+- Every Dev build must expose its full prerelease version, commit SHA, branch, build date, build number, update channel, operating system, and architecture.
 - Record every acceptance test as `PASS`, `FAIL`, `BLOCKED`, or `NOT TESTED`; never infer a pass.
+- Report known limitations, failed tests, blocked tests, and unresolved security decisions explicitly.
 - Document significant architecture, persistence, migration, security, and release-process changes.
 - Explain compatibility, data, updater, credential, and rollback risks before asking for approval.
 - Preserve the committed `release/` archive. Add new published Windows installers and signatures through a reviewed pull request; never replace existing files.
+- Repository branch, tag, Environment, secret, and required-review controls take precedence over agent instructions and must never be weakened or bypassed.
 
 See `DEVELOPMENT.md`, `RELEASE_PROCESS.md`, `ROLLBACK.md`, and `docs/STABLE_DEV_ARCHITECTURE.md` before changing build, persistence, updater, or release behavior.

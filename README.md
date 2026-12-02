@@ -10,6 +10,12 @@ Built for network engineers, data-center technicians, system administrators, and
 ![Platform](https://img.shields.io/badge/release-Windows%20x64-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
+## Development Builds
+
+Development work and installers are isolated on `develop`. Open the persistent [SessionDock Dev Build workflow](https://github.com/nshitritIntel/SessionDock/actions/workflows/dev-build.yml), select the latest successful run, and download the Windows x64 artifact from **Artifacts**. Verify the included SHA-256 file before installation. Artifacts expire after 30 days; individual artifact URLs are not permanent.
+
+The current public Actions channel is not confidential. Private owner-only distribution and Dev automatic updates remain disabled pending the setup documented in [Private Development Distribution](docs/PRIVATE_DEV_DISTRIBUTION.md).
+
 ## Current release highlights
 
 - Persistent Arista EOS and Cisco IOS/IOS-XE interface monitoring provides retained samples, reversible incident acknowledgement, baselines, comparisons, maintenance windows, and native alerts.

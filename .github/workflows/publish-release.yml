@@ -26,7 +26,7 @@ jobs:
       contents: write
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
@@ -45,10 +45,10 @@ jobs:
           if ($env:ACTOR -cne $env:OWNER) { throw 'Only the repository owner may publish a production release.' }
           if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'A stable vMAJOR.MINOR.PATCH tag is required.' }
           if ($env:CONFIRMATION -cne "PUBLISH $env:RELEASE_TAG") { throw 'Production publication confirmation did not match.' }
-          git fetch origin main --no-tags
-          if ($LASTEXITCODE -ne 0) { throw 'Production branch main is unavailable.' }
-          git merge-base --is-ancestor HEAD origin/main
-          if ($LASTEXITCODE -ne 0) { throw 'The release tag is not contained in production branch main.' }
+          git fetch origin master --no-tags
+          if ($LASTEXITCODE -ne 0) { throw 'Production branch master is unavailable.' }
+          git merge-base --is-ancestor HEAD origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'The release tag is not contained in production branch master.' }
           $packageVersion = node -p "require('./package.json').version"
           if ($env:RELEASE_TAG -cne "v$packageVersion") { throw 'Release tag does not match package.json.' }
 
