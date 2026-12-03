@@ -1,19 +1,32 @@
-#[cfg(all(target_os = "windows", not(feature = "dev-edition")))]
-const UPDATE_ENDPOINT: &str =
+const STABLE_UPDATE_ENDPOINT: &str =
     "https://github.com/nshitritIntel/SessionDock/releases/latest/download/latest.json";
+const DEV_UPDATE_ENDPOINT: &str =
+    "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
+
+fn update_endpoint() -> Option<&'static str> {
+    if cfg!(feature = "dev-updater") {
+        Some(DEV_UPDATE_ENDPOINT)
+    } else if cfg!(not(feature = "dev-edition")) {
+        Some(STABLE_UPDATE_ENDPOINT)
+    } else {
+        None
+    }
+}
 
 pub fn configure() {
-    #[cfg(all(target_os = "windows", not(feature = "dev-edition")))]
-    if std::env::var_os("HTTPS_PROXY").is_none() && std::env::var_os("https_proxy").is_none() {
-        if let Some(proxy) = windows::resolve(UPDATE_ENDPOINT) {
-            std::env::set_var("HTTPS_PROXY", &proxy);
-            std::env::set_var("HTTP_PROXY", &proxy);
-            log::info!("Using Windows system proxy for update checks");
+    #[cfg(target_os = "windows")]
+    if let Some(endpoint) = update_endpoint() {
+        if std::env::var_os("HTTPS_PROXY").is_none() && std::env::var_os("https_proxy").is_none() {
+            if let Some(proxy) = windows::resolve(endpoint) {
+                std::env::set_var("HTTPS_PROXY", &proxy);
+                std::env::set_var("HTTP_PROXY", &proxy);
+                log::info!("Using Windows system proxy for update checks");
+            }
         }
     }
 }
 
-#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
+#[cfg(any(target_os = "windows", test))]
 fn select_proxy(value: &str) -> Option<String> {
     let entries: Vec<&str> = value
         .split(';')
@@ -36,7 +49,7 @@ fn select_proxy(value: &str) -> Option<String> {
     }
 }
 
-#[cfg(all(target_os = "windows", not(feature = "dev-edition")))]
+#[cfg(target_os = "windows")]
 mod windows {
     use super::select_proxy;
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr};
@@ -144,7 +157,25 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
-    use super::select_proxy;
+    use super::{select_proxy, update_endpoint};
+
+    #[cfg(feature = "dev-updater")]
+    #[test]
+    fn dev_updater_uses_private_api_for_proxy_resolution() {
+        assert_eq!(update_endpoint(), Some(super::DEV_UPDATE_ENDPOINT));
+    }
+
+    #[cfg(all(feature = "dev-edition", not(feature = "dev-updater")))]
+    #[test]
+    fn updater_disabled_dev_does_not_configure_a_proxy() {
+        assert_eq!(update_endpoint(), None);
+    }
+
+    #[cfg(not(feature = "dev-edition"))]
+    #[test]
+    fn stable_uses_public_feed_for_proxy_resolution() {
+        assert_eq!(update_endpoint(), Some(super::STABLE_UPDATE_ENDPOINT));
+    }
 
     #[test]
     fn prefers_https_proxy() {

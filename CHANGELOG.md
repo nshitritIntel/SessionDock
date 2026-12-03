@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resolve private Dev releases and assets through GitHub's authenticated API because private browser download URLs reject bearer tokens
 - Describe a saved private Dev token without claiming repository connectivity before a successful update check
 
+### Fixed
+
+- Resolve Windows PAC/WPAD proxy settings for updater-enabled Dev builds before contacting the private GitHub release API
+
 ### Security
 
 - Exclude the production updater and production signing credentials from Dev builds, clear inherited production updater trust, isolate the Dev OS-vault service, and refuse release artifact replacement

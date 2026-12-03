@@ -25,7 +25,7 @@ Status values are `PASS`, `FAIL`, `BLOCKED`, or `NOT TESTED`.
 
 ## Requirement Status Ledger
 
-These statuses describe executed acceptance evidence as of 2026-12-02. Automated configuration or unit evidence is named explicitly; it does not imply a packaged manual workflow was exercised.
+These statuses describe executed acceptance evidence as of 2026-12-03. Automated configuration or unit evidence is named explicitly; it does not imply a packaged manual workflow was exercised.
 
 ### Installation And Isolation
 
@@ -66,6 +66,7 @@ These statuses describe executed acceptance evidence as of 2026-12-02. Automated
 | Invalid Dev update signatures are rejected             | BLOCKED    | Native signature verification is configured; requires a published updater-enabled package and tampered fixture. |
 | Corrupted Dev packages are rejected                    | BLOCKED    | Signed native install path is configured; requires a published package and corrupted fixture.                  |
 | Failed builds never become valid updates               | PASS       | Publication remains draft until tests, package checks, checksum, signature, manifest, and redownload verification pass. |
+| Authenticated private update discovery                 | FAIL       | Packaged `dev.10` retained the saved token but could not reach `dev.11`; Windows PAC/WPAD resolution was excluded from Dev builds. |
 | Dev updates preserve Dev data                          | NOT TESTED | Requires installation of two packaged Dev versions.                                                             |
 | Update failure leaves Dev usable                       | NOT TESTED | Backend restarts monitoring after install failure; packaged failure injection is required.                      |
 | Active operations are not interrupted without approval | PASS       | React test verifies active-session closure is disclosed before the checked version is submitted for install.    |

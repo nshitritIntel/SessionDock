@@ -4,7 +4,7 @@
 
 Private development distribution is **ACTIVATED; END-TO-END UPDATE TEST IN PROGRESS**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
 
-Signed private releases `2.1.3-dev.8` and `2.1.3-dev.9` were published and independently verified, and `dev.8` was installed successfully on Windows. The first packaged check exposed that private GitHub browser download URLs return 404 for bearer authentication. The backend API-asset repair is implemented and awaiting a bridge package followed by a two-version installation test. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
+Signed private releases through `2.1.3-dev.11` were published and independently verified. `dev.8` and the authenticated API-asset bridge `dev.10` were installed successfully on Windows. The `dev.10` check for `dev.11` then exposed a second packaged boundary: updater-enabled Dev builds did not run the existing Windows PAC/WPAD resolver, so the Rust client attempted a direct GitHub API connection on a network that provides `http://wpad.intel.com/wpad.dat`. The feature-aware proxy repair is implemented and awaiting a new manual bridge followed by another two-version installation test. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
 
 ## Recommended Design
 
@@ -20,6 +20,8 @@ The private channel must have all of these independent controls:
 - Concurrency controls that prevent an older build from replacing a newer manifest.
 
 A private GitHub repository does not provide a stable anonymous download URL, and its browser download routes reject bearer-token access. The Rust backend must fetch the latest release metadata through GitHub's authenticated API, resolve the manifest and installer asset IDs, download the manifest through the asset API, and replace only its in-memory installer URL with the authenticated installer asset API URL. Tauri still verifies the signed version and package before installation.
+
+On Windows, updater-enabled Dev builds must resolve PAC/WPAD settings against the private release API before creating the Rust HTTP client. Updater-disabled Dev builds must not configure an update proxy, and Stable must continue resolving against only its production feed.
 
 ## Owner Approval And Setup
 
@@ -58,7 +60,7 @@ Implemented on `develop`:
 
 Still required before declaring the private updater operational:
 
-1. Publish and manually install one updater-enabled bridge package containing authenticated API-asset resolution.
+1. Publish and manually install one updater-enabled bridge package containing authenticated API-asset and Windows PAC/WPAD resolution.
 2. Publish a newer signed package and update to it through the installed bridge package.
 3. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
 4. Add macOS only after its signing, notarization, and physical-device gates are available.
