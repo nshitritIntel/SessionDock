@@ -50,6 +50,7 @@ foreach ($required in @(
   'gh\s+release\s+view[^\r\n]*--json\s+isDraft,tagName',
   'gh\s+release\s+delete[^\r\n]*--yes',
   'gh\s+release\s+view[^\r\n]*--json\s+databaseId',
+  '\$publishedInstallerName\s*=\s*\$installer\.Name\s+-replace',
   'gh\s+api[^\r\n]*--method PATCH[^\r\n]*releases/\$releaseId',
   'draft=false'
 )) {
