@@ -130,6 +130,7 @@ jobs:
           } elseif ($latestReleaseExit -ne 1) {
             throw 'Unable to verify the current private Dev release.'
           }
+          exit 0
 
       - name: Build signed Windows updater artifacts
         shell: pwsh
