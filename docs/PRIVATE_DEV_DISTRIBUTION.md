@@ -4,7 +4,7 @@
 
 Private development distribution is **ACTIVATED; END-TO-END UPDATE TEST IN PROGRESS**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
 
-Signed private releases through `2.1.3-dev.11` were published and independently verified. `dev.8` and the authenticated API-asset bridge `dev.10` were installed successfully on Windows. The `dev.10` check for `dev.11` then exposed a second packaged boundary: updater-enabled Dev builds did not run the existing Windows PAC/WPAD resolver, so the Rust client attempted a direct GitHub API connection on a network that provides `http://wpad.intel.com/wpad.dat`. The feature-aware proxy repair is implemented and awaiting a new manual bridge followed by another two-version installation test. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
+Signed private releases through `2.1.3-dev.13` were published and independently verified. `dev.8`, `dev.10`, and the PAC/WPAD bridge `dev.12` were installed successfully on Windows. `dev.12` retained the saved token and discovered signed `dev.13` through the authenticated private API, confirming the API-asset and proxy repairs. Installing `dev.13` then exposed that monitor worker path validation still hard-coded Stable's `com.sessiondock.app` directory and rejected Dev's isolated `com.sessiondock.app.dev` directory before download. The edition-aware worker path repair is implemented and awaiting a new manual bridge followed by another two-version installation test. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
 
 ## Recommended Design
 
@@ -60,7 +60,7 @@ Implemented on `develop`:
 
 Still required before declaring the private updater operational:
 
-1. Publish and manually install one updater-enabled bridge package containing authenticated API-asset and Windows PAC/WPAD resolution.
+1. Publish and manually install one updater-enabled bridge package containing authenticated API-asset, Windows PAC/WPAD, and edition-aware monitor worker path resolution.
 2. Publish a newer signed package and update to it through the installed bridge package.
 3. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
 4. Add macOS only after its signing, notarization, and physical-device gates are available.

@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Resolve Windows PAC/WPAD proxy settings for updater-enabled Dev builds before contacting the private GitHub release API
+- Validate monitor worker startup and update shutdown against the current edition's isolated application data directory
 
 ### Security
 

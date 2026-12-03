@@ -14,6 +14,10 @@ const SHUTDOWN_WATCHDOG_GRACE_PERIOD: Duration = Duration::from_secs(2);
 const SHUTDOWN_ACKNOWLEDGEMENT_ATTEMPTS: usize = 40;
 const MAX_CONCURRENT_MONITORS: usize = 4;
 const WORKER_SHUTDOWN_FILE: &str = "monitor-worker.shutdown";
+#[cfg(not(feature = "dev-edition"))]
+const APP_IDENTIFIER: &str = "com.sessiondock.app";
+#[cfg(feature = "dev-edition")]
+const APP_IDENTIFIER: &str = "com.sessiondock.app.dev";
 
 pub async fn run(app_data_dir: PathBuf) -> Result<(), AppError> {
     validate_app_data_dir(&app_data_dir)?;
@@ -182,7 +186,7 @@ async fn wait_for_poll_or_shutdown(app_data_dir: &Path) -> Result<bool, AppError
 fn validate_app_data_dir(path: &Path) -> Result<(), AppError> {
     let expected = dirs::data_dir()
         .ok_or_else(|| AppError::Validation("User data directory is unavailable".into()))?
-        .join("com.sessiondock.app");
+        .join(APP_IDENTIFIER);
     if path != expected {
         return Err(AppError::Validation(
             "Monitor worker data directory is not the SessionDock app directory".into(),
@@ -221,12 +225,21 @@ fn due_monitors(database: &Database) -> Result<Vec<String>, AppError> {
 mod tests {
     use super::{
         due_monitors, request_shutdown_inner, schedule_monitor_jobs, validate_app_data_dir,
+        APP_IDENTIFIER,
     };
     use crate::Database;
 
     #[test]
     fn validates_worker_paths_and_selects_only_due_enabled_monitors() {
         assert!(validate_app_data_dir(std::path::Path::new("relative")).is_err());
+        let data_dir = dirs::data_dir().unwrap();
+        assert!(validate_app_data_dir(&data_dir.join(APP_IDENTIFIER)).is_ok());
+        let other_identifier = if APP_IDENTIFIER == "com.sessiondock.app" {
+            "com.sessiondock.app.dev"
+        } else {
+            "com.sessiondock.app"
+        };
+        assert!(validate_app_data_dir(&data_dir.join(other_identifier)).is_err());
         let path =
             std::env::temp_dir().join(format!("sessiondock-worker-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&path).unwrap();
