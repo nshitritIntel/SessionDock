@@ -58,6 +58,17 @@ describe("private Dev updater settings", () => {
     useAppStore.setState({ tabs: [], activeTabId: null });
   });
 
+  it("describes a stored token without claiming the repository is connected", async () => {
+    render(<DevUpdaterSettings />);
+
+    expect(
+      await screen.findByText(
+        "Access saved for nshitritIntel/SessionDock-Dev-Releases",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Connected to/)).not.toBeInTheDocument();
+  });
+
   it("keeps controls unavailable when the build is updater-disabled", async () => {
     updaterMocks.getStatus.mockResolvedValue({
       ...configuredStatus,
@@ -108,7 +119,7 @@ describe("private Dev updater settings", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<DevUpdaterSettings />);
 
-    await screen.findByText(`Connected to ${configuredStatus.repository}`);
+    await screen.findByText(`Access saved for ${configuredStatus.repository}`);
     fireEvent.click(
       screen.getByRole("button", { name: "Check for Dev updates" }),
     );

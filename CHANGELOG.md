@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep `master` as the authoritative production branch until an owner-approved migration, and align production ancestry checks with the verified branch
 - Run CI across `master`, reserved future `main`, and integration `develop` while pinning external GitHub Actions to immutable revisions and supported action runtimes
 - Preserve published Windows installers and signatures in the committed `release/` archive through reviewed pull requests
+- Resolve private Dev releases and assets through GitHub's authenticated API because private browser download URLs reject bearer tokens
+- Describe a saved private Dev token without claiming repository connectivity before a successful update check
 
 ### Security
 
@@ -29,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Patch the development-only `ws` dependency to remove the unbounded automatic-pong denial-of-service advisory
 - Enforce immutable action pins, read-only Dev permissions, manual production triggers, and the single authorized publication path in CI
 - Keep Dev update credentials out of frontend state, logs, SQLite, URLs, and binaries; reject missing authorization, Stable/RC versions, replay, downgrade, and mismatched install requests
+- Bound and validate private release metadata, require one manifest and Windows installer asset, and rewrite only the in-memory installer URL to the authenticated asset API
 
 ## [2.1.2] - 2026-12-01
 

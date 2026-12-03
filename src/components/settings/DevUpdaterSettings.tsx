@@ -132,7 +132,7 @@ export function DevUpdaterSettings() {
               : !status.publicKeyConfigured
                 ? "Dev signing key not configured in this build"
                 : status.tokenConfigured
-                  ? `Connected to ${status.repository}`
+                  ? `Access saved for ${status.repository}`
                   : "Private repository access required"}
         </p>
       </div>

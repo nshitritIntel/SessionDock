@@ -1,13 +1,17 @@
 use crate::credential_vault::{self, CredentialVault};
 use crate::error::AppError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use zeroize::{Zeroize, Zeroizing};
 
 const DEV_DISTRIBUTION_REPOSITORY: &str = "nshitritIntel/SessionDock-Dev-Releases";
-const DEV_UPDATE_ENDPOINT: &str = "https://github.com/nshitritIntel/SessionDock-Dev-Releases/releases/latest/download/latest.json";
+const DEV_RELEASE_API: &str =
+    "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
+const DEV_RELEASE_ASSET_API: &str =
+    "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/assets";
 const DEV_UPDATE_TOKEN_KEY: &str = "dev-updater-github-token";
 const UPDATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+const MAX_RELEASE_METADATA_BYTES: usize = 1024 * 1024;
 
 const DEV_UPDATE_PUBLIC_KEY: &str = match option_env!("SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY") {
     Some(value) => value,
@@ -29,6 +33,20 @@ pub struct DevUpdateMetadata {
     version: String,
     notes: Option<String>,
     published_at: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubReleaseAsset {
+    id: u64,
+    name: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
+    assets: Vec<GithubReleaseAsset>,
 }
 
 fn feature_enabled() -> bool {
@@ -95,7 +113,7 @@ fn is_newer_dev_version(current: &str, remote: &str) -> bool {
 fn build_updater(app: &AppHandle, token: &str) -> Result<tauri_plugin_updater::Updater, AppError> {
     use tauri_plugin_updater::UpdaterExt;
 
-    let endpoint = DEV_UPDATE_ENDPOINT
+    let endpoint = DEV_RELEASE_API
         .parse()
         .map_err(|_| AppError::Generic("The private Dev update endpoint is invalid".into()))?;
     let authorization = Zeroizing::new(format!("Bearer {token}"));
@@ -115,6 +133,123 @@ fn build_updater(app: &AppHandle, token: &str) -> Result<tauri_plugin_updater::U
     builder
         .build()
         .map_err(|_| AppError::Generic("The private Dev updater could not be initialized".into()))
+}
+
+fn release_asset_ids(release: &GithubRelease) -> Result<(u64, u64), AppError> {
+    if release.draft || release.prerelease {
+        return Err(AppError::Validation(
+            "The private Dev release channel returned an unpublished release".into(),
+        ));
+    }
+    let version = release
+        .tag_name
+        .strip_prefix('v')
+        .ok_or_else(|| AppError::Validation("The private Dev release tag is invalid".into()))?;
+    if parse_dev_version(version).is_none() {
+        return Err(AppError::Validation(
+            "The private Dev release channel returned a cross-channel version".into(),
+        ));
+    }
+
+    let manifest_assets = release
+        .assets
+        .iter()
+        .filter(|asset| asset.name == "latest.json")
+        .collect::<Vec<_>>();
+    let installer_assets = release
+        .assets
+        .iter()
+        .filter(|asset| asset.name.ends_with("_x64-setup.exe"))
+        .collect::<Vec<_>>();
+    if manifest_assets.len() != 1 || installer_assets.len() != 1 {
+        return Err(AppError::Validation(
+            "The private Dev release asset set is invalid".into(),
+        ));
+    }
+    Ok((manifest_assets[0].id, installer_assets[0].id))
+}
+
+fn prepare_private_manifest(
+    release: &GithubRelease,
+    installer_asset_id: u64,
+    manifest_bytes: &[u8],
+) -> Result<serde_json::Value, AppError> {
+    if manifest_bytes.len() > MAX_RELEASE_METADATA_BYTES {
+        return Err(AppError::Validation(
+            "The private Dev update manifest is too large".into(),
+        ));
+    }
+    let mut manifest: serde_json::Value = serde_json::from_slice(manifest_bytes)
+        .map_err(|_| AppError::Validation("The private Dev update manifest is invalid".into()))?;
+    let version = manifest
+        .get("version")
+        .and_then(serde_json::Value::as_str)
+        .ok_or_else(|| AppError::Validation("The private Dev update version is missing".into()))?;
+    if release.tag_name != format!("v{version}") || parse_dev_version(version).is_none() {
+        return Err(AppError::Validation(
+            "The private Dev update version does not match its release".into(),
+        ));
+    }
+    let platform = manifest
+        .get_mut("platforms")
+        .and_then(serde_json::Value::as_object_mut)
+        .and_then(|platforms| platforms.get_mut("windows-x86_64"))
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| AppError::Validation("The private Dev update platform is missing".into()))?;
+    platform.insert(
+        "url".into(),
+        serde_json::Value::String(format!("{DEV_RELEASE_ASSET_API}/{installer_asset_id}")),
+    );
+    Ok(manifest)
+}
+
+#[cfg(feature = "dev-updater")]
+async fn authenticated_get(token: &str, url: &str, accept: &str) -> Result<Vec<u8>, AppError> {
+    let authorization = Zeroizing::new(format!("Bearer {token}"));
+    let response = reqwest::Client::builder()
+        .timeout(UPDATE_TIMEOUT)
+        .build()
+        .map_err(|_| AppError::Generic("The private Dev update client could not start".into()))?
+        .get(url)
+        .header("Authorization", authorization.as_str())
+        .header("Accept", accept)
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("User-Agent", "SessionDock Dev")
+        .send()
+        .await
+        .map_err(|_| {
+            AppError::Generic(
+                "Unable to contact the private Dev release API. Verify network connectivity".into(),
+            )
+        })?;
+    if matches!(response.status().as_u16(), 401 | 403 | 404) {
+        return Err(AppError::Validation(
+            "GitHub denied access to private Dev updates. Verify repository access and Contents read permission"
+                .into(),
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(AppError::Generic(
+            "The private Dev release API returned an unexpected response".into(),
+        ));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_RELEASE_METADATA_BYTES as u64)
+    {
+        return Err(AppError::Validation(
+            "The private Dev release metadata is too large".into(),
+        ));
+    }
+    let bytes = response.bytes().await.map_err(|_| {
+        AppError::Generic("The private Dev release response could not be read".into())
+    })?;
+    if bytes.len() > MAX_RELEASE_METADATA_BYTES {
+        return Err(AppError::Validation(
+            "The private Dev release metadata is too large".into(),
+        ));
+    }
+    Ok(bytes.to_vec())
 }
 
 #[tauri::command]
@@ -172,12 +307,21 @@ async fn checked_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::
             })?,
     );
     validate_token(&token)?;
+    let release_bytes =
+        authenticated_get(&token, DEV_RELEASE_API, "application/vnd.github+json").await?;
+    let release: GithubRelease = serde_json::from_slice(&release_bytes)
+        .map_err(|_| AppError::Validation("The private Dev release metadata is invalid".into()))?;
+    let (manifest_asset_id, installer_asset_id) = release_asset_ids(&release)?;
+    let manifest_bytes = authenticated_get(
+        &token,
+        &format!("{DEV_RELEASE_ASSET_API}/{manifest_asset_id}"),
+        "application/octet-stream",
+    )
+    .await?;
+    let manifest = prepare_private_manifest(&release, installer_asset_id, &manifest_bytes)?;
     let updater = build_updater(app, &token)?;
-    updater.check().await.map_err(|_| {
-        AppError::Generic(
-            "Unable to check private Dev updates. Verify repository access and network connectivity"
-                .into(),
-        )
+    updater.restore_update(manifest).map_err(|_| {
+        AppError::Generic("The private Dev update manifest failed updater validation".into())
     })
 }
 
@@ -244,7 +388,28 @@ pub async fn install_dev_update(app: AppHandle, expected_version: String) -> Res
 
 #[cfg(test)]
 mod tests {
-    use super::{is_newer_dev_version, parse_dev_version, validate_token};
+    use super::{
+        is_newer_dev_version, parse_dev_version, prepare_private_manifest, release_asset_ids,
+        validate_token, GithubRelease, GithubReleaseAsset,
+    };
+
+    fn release(tag_name: &str) -> GithubRelease {
+        GithubRelease {
+            tag_name: tag_name.into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![
+                GithubReleaseAsset {
+                    id: 41,
+                    name: "latest.json".into(),
+                },
+                GithubReleaseAsset {
+                    id: 42,
+                    name: "SessionDock.Dev_2.1.3-dev.9_x64-setup.exe".into(),
+                },
+            ],
+        }
+    }
 
     #[test]
     fn accepts_only_strict_dev_versions() {
@@ -268,5 +433,53 @@ mod tests {
         assert!(validate_token("ghp_abcdefghijklmnopqrstuvwxyz1234567890").is_err());
         assert!(validate_token("github_pat_value with spaces 1234567890").is_err());
         assert!(validate_token(&format!("github_pat_{}", "a".repeat(600))).is_err());
+    }
+
+    #[test]
+    fn resolves_only_a_strict_private_dev_asset_set() {
+        assert_eq!(
+            release_asset_ids(&release("v2.1.3-dev.9")).unwrap(),
+            (41, 42)
+        );
+
+        let mut duplicate = release("v2.1.3-dev.9");
+        duplicate.assets.push(GithubReleaseAsset {
+            id: 43,
+            name: "latest.json".into(),
+        });
+        assert!(release_asset_ids(&duplicate).is_err());
+        assert!(release_asset_ids(&release("v2.1.3")).is_err());
+    }
+
+    #[test]
+    fn rewrites_the_manifest_to_the_authenticated_installer_asset() {
+        let manifest = br#"{
+            "version": "2.1.3-dev.9",
+            "platforms": {
+                "windows-x86_64": {
+                    "signature": "fixture",
+                    "url": "https://invalid.example/installer.exe"
+                }
+            }
+        }"#;
+
+        let prepared = prepare_private_manifest(&release("v2.1.3-dev.9"), 42, manifest).unwrap();
+
+        assert_eq!(
+            prepared["platforms"]["windows-x86_64"]["url"],
+            "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/assets/42"
+        );
+    }
+
+    #[test]
+    fn rejects_a_manifest_that_does_not_match_its_release() {
+        let manifest = br#"{
+            "version": "2.1.3-dev.8",
+            "platforms": {
+                "windows-x86_64": { "signature": "fixture", "url": "https://invalid.example" }
+            }
+        }"#;
+
+        assert!(prepare_private_manifest(&release("v2.1.3-dev.9"), 42, manifest).is_err());
     }
 }

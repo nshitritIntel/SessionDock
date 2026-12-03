@@ -2,9 +2,9 @@
 
 ## Status
 
-Private development distribution is **CONFIGURED BUT NOT YET ACTIVATED**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
+Private development distribution is **ACTIVATED; END-TO-END UPDATE TEST IN PROGRESS**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
 
-The code and manual publication workflow are implemented, but no private updater release or two-version installation test has completed. Normal Dev builds therefore keep the updater disabled and use manually installed Actions artifacts. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
+Signed private releases `2.1.3-dev.8` and `2.1.3-dev.9` were published and independently verified, and `dev.8` was installed successfully on Windows. The first packaged check exposed that private GitHub browser download URLs return 404 for bearer authentication. The backend API-asset repair is implemented and awaiting a bridge package followed by a two-version installation test. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
 
 ## Recommended Design
 
@@ -19,7 +19,7 @@ The private channel must have all of these independent controls:
 - Immutable prerelease versions and assets. A failed or partial build must never update the latest approved Dev manifest.
 - Concurrency controls that prevent an older build from replacing a newer manifest.
 
-A private GitHub repository does not provide a stable anonymous download URL. The updater must fetch both the manifest and selected asset through authenticated backend requests and verify the Dev signature before installation.
+A private GitHub repository does not provide a stable anonymous download URL, and its browser download routes reject bearer-token access. The Rust backend must fetch the latest release metadata through GitHub's authenticated API, resolve the manifest and installer asset IDs, download the manifest through the asset API, and replace only its in-memory installer URL with the authenticated installer asset API URL. Tauri still verifies the signed version and package before installation.
 
 ## Owner Approval And Setup
 
@@ -58,11 +58,10 @@ Implemented on `develop`:
 
 Still required before declaring the private updater operational:
 
-1. Commit and push the implementation to `develop`.
-2. Publish the first updater-enabled Windows release through the protected workflow.
-3. Install an older updater-enabled Dev package and update to a newer signed package.
-4. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
-5. Add macOS only after its signing, notarization, and physical-device gates are available.
+1. Publish and manually install one updater-enabled bridge package containing authenticated API-asset resolution.
+2. Publish a newer signed package and update to it through the installed bridge package.
+3. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
+4. Add macOS only after its signing, notarization, and physical-device gates are available.
 
 Do not enable the `dev-updater` feature or update UI until all tests pass against the private repository.
 
