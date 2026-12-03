@@ -23,7 +23,27 @@ if (mode && mode !== "--updater") {
 
 const config = { version };
 if (mode === "--updater") {
+  const updaterPublicKey = process.env.SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY?.trim();
+  let decodedPublicKey;
+  try {
+    decodedPublicKey = Buffer.from(updaterPublicKey ?? "", "base64").toString("utf8");
+  } catch {
+    decodedPublicKey = "";
+  }
+  const publicKeyLines = decodedPublicKey.trim().split(/\r?\n/);
+  if (
+    !updaterPublicKey ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(updaterPublicKey) ||
+    updaterPublicKey.length % 4 !== 0 ||
+    publicKeyLines.length !== 2 ||
+    !publicKeyLines[0].startsWith("untrusted comment:") ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(publicKeyLines[1])
+  ) {
+    console.error("SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY must contain an encoded Minisign public key.");
+    process.exit(1);
+  }
   config.bundle = { createUpdaterArtifacts: true };
+  config.plugins = { updater: { pubkey: updaterPublicKey } };
 }
 
 writeFileSync(
