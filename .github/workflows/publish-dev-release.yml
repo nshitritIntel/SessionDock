@@ -171,6 +171,16 @@ jobs:
           $installer = $installers[0]
           $signaturePath = "$($installer.FullName).sig"
           if (-not (Test-Path $signaturePath -PathType Leaf)) { throw 'The signed updater artifact is missing.' }
+
+          $publishedInstallerName = $installer.Name -replace ' ', '.'
+          if ($publishedInstallerName -cne $installer.Name) {
+            $publishedInstallerPath = Join-Path $bundleDirectory $publishedInstallerName
+            Move-Item $installer.FullName $publishedInstallerPath
+            Move-Item $signaturePath "$publishedInstallerPath.sig"
+            $installer = Get-Item $publishedInstallerPath
+            $signaturePath = "$($installer.FullName).sig"
+          }
+
           $signature = [IO.File]::ReadAllText($signaturePath).Trim()
           if ([string]::IsNullOrWhiteSpace($signature)) { throw 'The updater signature is empty.' }
           if ($installer.VersionInfo.ProductName -cne 'SessionDock Dev') { throw 'Windows installer product identity mismatch.' }
