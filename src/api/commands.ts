@@ -163,6 +163,39 @@ export async function restartMonitorWorkerAfterUpdateFailure(): Promise<void> {
   return nativeInvoke("restart_monitor_worker_after_update_failure");
 }
 
+export interface DevUpdaterStatus {
+  enabled: boolean;
+  publicKeyConfigured: boolean;
+  tokenConfigured: boolean;
+  repository: string;
+}
+
+export interface DevUpdateMetadata {
+  version: string;
+  notes?: string;
+  publishedAt?: string;
+}
+
+export async function getDevUpdaterStatus(): Promise<DevUpdaterStatus> {
+  return nativeInvoke("get_dev_updater_status");
+}
+
+export async function configureDevUpdaterToken(token: string): Promise<void> {
+  return nativeInvoke("configure_dev_updater_token", { token });
+}
+
+export async function deleteDevUpdaterToken(): Promise<void> {
+  return nativeInvoke("delete_dev_updater_token");
+}
+
+export async function checkDevUpdate(): Promise<DevUpdateMetadata | null> {
+  return nativeInvoke("check_dev_update");
+}
+
+export async function installDevUpdate(expectedVersion: string): Promise<void> {
+  return nativeInvoke("install_dev_update", { expectedVersion });
+}
+
 // --- Network health monitoring ---
 
 export type NetworkMonitorProviderId = "arista-eos" | "cisco-ios";

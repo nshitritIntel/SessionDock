@@ -343,6 +343,7 @@ SessionDock/
 |-- .github/                      # CI/CD workflows
 |   |-- workflows/ci.yml          # PR checks (lint, test, build)
 |   |-- workflows/dev-build.yml   # Manual Dev Actions artifacts
+|   |-- workflows/publish-dev-release.yml # Protected private Dev updater publication
 |   |-- workflows/release.yml     # Owner-approved production draft preparation
 |   |-- workflows/publish-release.yml # Separate production publication approval
 |   `-- workflows/release-macos.yml # Owner-approved macOS artifact pipeline
@@ -364,7 +365,7 @@ Stable SessionDock includes a built-in signed update system:
 2. If an update is available, a notification appears with version info and release notes
 3. Click "Update Now" to download and install in-place (no manual uninstall needed)
 
-SessionDock Dev does not register the production updater and supports manual installation only. Stable release preparation creates a signed draft after owner and environment approval; a separate owner-approved workflow verifies and publishes that draft. See [RELEASE_PROCESS.md](RELEASE_PROCESS.md) for the exact sequence and required GitHub settings.
+SessionDock Dev never registers the production updater. Normal Dev builds support manual installation only; separately signed, updater-enabled Dev builds can use the authenticated private distribution channel after its end-to-end acceptance gate passes. Stable release preparation creates a signed draft after owner and environment approval; a separate owner-approved workflow verifies and publishes that draft. See [RELEASE_PROCESS.md](RELEASE_PROCESS.md) and [docs/PRIVATE_DEV_DISTRIBUTION.md](docs/PRIVATE_DEV_DISTRIBUTION.md).
 
 Installed Stable copies check shortly after launch, whenever the app becomes active, and every six hours. The updater downloads, verifies, installs, and restarts SessionDock in place.
 

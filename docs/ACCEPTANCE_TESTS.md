@@ -15,6 +15,8 @@ Status values are `PASS`, `FAIL`, `BLOCKED`, or `NOT TESTED`.
 | Newer-schema rejection             | PASS       | Rust test verifies schema 999 is rejected without modifying sentinel data.                                                                          |
 | Terminal log namespace             | PASS       | Focused test passes in Stable and Dev feature modes.                                                                                                |
 | Workflow safety                    | PASS       | `scripts/verify-workflow-safety.ps1` verifies pinned actions, read-only Dev permissions, manual production triggers, and one publication path.      |
+| Private Dev updater unit gates     | PASS       | Rust and React tests cover strict Dev versions, token validation, disabled state, credential clearing, checked-version install, and session warning. |
+| Private distribution configuration | PASS      | Dedicated private repository, protected Environment, separate signing credentials, public variables, and scoped publication token are configured. |
 | Windows Dev package generation     | PASS       | Clean-target NSIS build produced `SessionDock Dev` version `2.1.3-dev.999`; product metadata and SHA-256 were verified.                             |
 | Windows side-by-side installation  | NOT TESTED | Requires installation on a disposable Windows machine.                                                                                              |
 | macOS Dev app/DMG                  | BLOCKED    | Requires macOS runner/device; signing/notarization credentials are not verified.                                                                    |
@@ -61,12 +63,12 @@ These statuses describe executed acceptance evidence as of 2026-12-02. Automated
 | ------------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------- |
 | Stable never detects a Dev update                      | PASS       | Dev builds do not publish a GitHub Release or production manifest; production endpoint remained unchanged.      |
 | Dev never installs a production update                 | PASS       | Dev clears Stable updater trust and excludes the updater plugin; verifier executed.                             |
-| Invalid Dev update signatures are rejected             | BLOCKED    | Private Dev updater and separate Dev public key are not enabled.                                                |
-| Corrupted Dev packages are rejected                    | BLOCKED    | Private Dev updater is not enabled; manual artifacts provide SHA-256 only.                                      |
-| Failed builds never become valid updates               | PASS       | Dev workflow has no update publication path and artifact upload follows all build/validation steps.             |
+| Invalid Dev update signatures are rejected             | BLOCKED    | Native signature verification is configured; requires a published updater-enabled package and tampered fixture. |
+| Corrupted Dev packages are rejected                    | BLOCKED    | Signed native install path is configured; requires a published package and corrupted fixture.                  |
+| Failed builds never become valid updates               | PASS       | Publication remains draft until tests, package checks, checksum, signature, manifest, and redownload verification pass. |
 | Dev updates preserve Dev data                          | NOT TESTED | Requires installation of two packaged Dev versions.                                                             |
-| Update failure leaves Dev usable                       | BLOCKED    | Private Dev updater is not enabled.                                                                             |
-| Active operations are not interrupted without approval | BLOCKED    | Dev updater is not enabled; Stable warning behavior is not claimed for Dev.                                     |
+| Update failure leaves Dev usable                       | NOT TESTED | Backend restarts monitoring after install failure; packaged failure injection is required.                      |
+| Active operations are not interrupted without approval | PASS       | React test verifies active-session closure is disclosed before the checked version is submitted for install.    |
 | Dev workflows cannot publish production                | PASS       | Static workflow validation confirms read-only Dev permissions and no release operations/secrets.                |
 | Production publication requires authorization          | BLOCKED    | Workflow gates exist; GitHub Environment/reviewer denial behavior must be configured and executed by the owner. |
 
@@ -126,9 +128,11 @@ Expected: Stable is unchanged; Dev creates a pre-migration backup.
 
 ## 6. Development Update
 
-Dev automatic updates are intentionally disabled. Build `X.Y.Z-dev.N+1` and install it manually over Dev.
+Normal Dev builds intentionally keep automatic updates disabled. Build `X.Y.Z-dev.N+1` and install it manually over Dev.
 
 Expected: Dev upgrades without touching Stable. No production updater request occurs.
+
+For private updater acceptance, publish two monotonic updater-enabled versions through `publish-dev-release.yml`. Configure a read-only fine-grained token in **Settings > Security**, install the older version, check for the newer version, approve session closure/restart, and verify Dev data and Stable remain unchanged.
 
 ## 7. Stable Update Protection
 

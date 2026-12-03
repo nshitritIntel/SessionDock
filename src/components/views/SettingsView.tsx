@@ -30,6 +30,7 @@ import { decryptBackup, encryptBackup } from "../../utils/encryptedBackup";
 import { safePersistedBmcUrl } from "../../utils/bmcUrl";
 import { nativeInvoke } from "../../api/native";
 import { formatBuildInfo } from "../../utils/buildInfo";
+import { DevUpdaterSettings } from "../settings/DevUpdaterSettings";
 import type { CreateSessionRequest, Session } from "../../types";
 import { appDisplayName, isDevEdition } from "../../config/edition";
 import {
@@ -305,6 +306,7 @@ function SecuritySettings() {
           ✓ OS credential vault available (Windows Credential Manager)
         </div>
       </SettingGroup>
+      {isDevEdition && <DevUpdaterSettings />}
     </div>
   );
 }

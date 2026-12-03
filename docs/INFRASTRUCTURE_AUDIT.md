@@ -1,6 +1,6 @@
 # Development Infrastructure Audit
 
-Audit date: 2026-12-02
+Audit date: 2026-12-03
 
 ## Verified Repository State
 
@@ -22,7 +22,7 @@ Audit date: 2026-12-02
 | Frontend persistence   | Existing keys            | `-dev` keys                    | Frontend unit tests                |
 | Terminal logs          | `sessiondock-*`          | `sessiondock-dev-*`            | Rust tests                         |
 | Monitor worker         | Stable app-data argument | Dev app-data argument          | Rust ownership review              |
-| Updater                | Production signed feed   | Plugin excluded/manual install | Compile/configuration review       |
+| Updater                | Production signed feed   | Feature-gated private signed feed | Compile/configuration review     |
 | Icons                  | Existing icons           | Existing icons                 | Configuration check                |
 | Window identification  | SessionDock              | SessionDock Dev and DEV badge  | UI/configuration review            |
 
@@ -38,6 +38,8 @@ Simultaneous installation, execution, repair, update, and uninstall remain manua
 - Production draft preparation and final publication require separate manual invocations, exact confirmations, owner identity, protected environments, and production ancestry.
 - Release workflows refuse to replace existing releases or same-name assets.
 - External workflow actions are pinned to exact commit SHAs.
+- Private Dev publication is manual, owner-confirmed, Environment-approved, restricted to `develop`, and writes only to the dedicated private distribution repository.
+- Dev update requests use a backend-only read token from the isolated OS vault and a dedicated public key; strict comparison rejects Stable, RC, replay, downgrade, and cross-channel versions.
 
 ## Corrected Issues
 
@@ -51,10 +53,10 @@ Simultaneous installation, execution, repair, update, and uninstall remain manua
 
 ## Remaining Risks And Blockers
 
-- Public Actions artifacts are not private. Owner approval and a private distribution repository are required before owner-only downloads or Dev auto-update can be enabled.
-- Separate Dev updater signing credentials do not yet exist or have not been verified.
+- Public Actions artifacts remain non-confidential manual fallbacks; only updater-enabled builds may use the private channel.
+- Private repository, Environment controls, separate Dev signing credentials, and publication credential are configured, but a signed private release has not yet been published or installed end to end.
 - Apple signing/notarization credentials and physical Apple Silicon acceptance testing are unavailable.
-- Branch, tag, and Environment protections are not active unless configured and denial-tested in GitHub settings.
+- The Dev distribution Environment is configured; production branch/tag/Environment denial behavior still requires separate testing.
 - Stable v2.1.2 predates the new schema-ceiling protection; it becomes production-effective only in a future explicitly approved Stable release.
 - Windows side-by-side lifecycle and all destructive recovery scenarios require disposable-machine manual testing.
 

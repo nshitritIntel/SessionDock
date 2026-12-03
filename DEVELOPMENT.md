@@ -86,7 +86,7 @@ npm run tauri:build:dev -- --bundles nsis
 
 The installer is under `src-tauri/target/release/bundle/nsis/`. It installs as **SessionDock Dev** with identifier `com.sessiondock.app.dev` and can coexist with Stable.
 
-Do not sign Dev builds with production updater keys. Dev updater artifacts are disabled.
+Do not sign Dev builds with production updater keys. Normal Dev builds keep updater artifacts and commands disabled. Only the protected private publication workflow enables `dev-updater`, injects the dedicated Dev public key, and creates signed updater artifacts.
 
 ## Build macOS Dev
 
@@ -127,7 +127,9 @@ Artifact URLs expire and must not be documented as permanent links. The workflow
 
 Actions artifacts in a public repository are not confidential. Never package credentials, production databases, logs, private keys, or customer data.
 
-Dev automatic updates remain disabled until private authenticated distribution and separate Dev signing credentials are approved and verified. See `docs/PRIVATE_DEV_DISTRIBUTION.md`. Until then, install newer Dev artifacts manually; installation preserves the identifier-derived Dev data and vault namespaces.
+Normal Actions Dev builds remain manual-install artifacts. The owner-approved [Publish Private Dev Release](https://github.com/nshitritIntel/SessionDock/actions/workflows/publish-dev-release.yml) workflow builds an updater-enabled Windows package with separate Dev signing credentials and publishes it to the private distribution repository. It must run from `develop`, requires the `development-distribution` Environment approval and exact confirmation, and refuses duplicate, cross-channel, or out-of-order versions.
+
+Private updates are not operational until an updater-enabled release has been published and tested from an older Dev installation. In an updater-enabled build, configure a fine-grained read-only token for `SessionDock-Dev-Releases` under **Settings > Security > Private Dev updates**. The token is stored only in the `sessiondock-dev` OS-vault namespace. See `docs/PRIVATE_DEV_DISTRIBUTION.md`.
 
 Verify an installed build in **Settings > About**. The panel shows and copies the edition, full version, source commit, branch, build date/number, update channel, OS, and architecture.
 

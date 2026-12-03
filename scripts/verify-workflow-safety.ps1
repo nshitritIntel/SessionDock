@@ -33,6 +33,30 @@ if ($dev -notmatch "github\.event_name == 'workflow_dispatch'.*inputs\.platform.
   throw "Automatic develop builds must not start macOS packaging."
 }
 
+$devPublish = Get-Content (Join-Path $workflowDirectory "publish-dev-release.yml") -Raw
+if ($devPublish -notmatch '(?m)^on:\s*\r?\n\s+workflow_dispatch:' -or $devPublish -match '(?m)^\s+(?:push|pull_request|release|schedule):') {
+  throw "Private Dev publication must remain manual workflow_dispatch only."
+}
+foreach ($required in @(
+  'environment:\s*development-distribution',
+  'github\.ref',
+  'refs/heads/develop',
+  'nshitritIntel/SessionDock-Dev-Releases',
+  'secrets\.TAURI_DEV_SIGNING_PRIVATE_KEY',
+  'secrets\.TAURI_DEV_SIGNING_PRIVATE_KEY_PASSWORD',
+  'secrets\.DEV_DISTRIBUTION_TOKEN',
+  'vars\.TAURI_DEV_SIGNING_PUBLIC_KEY',
+  '--features dev-updater',
+  'gh\s+release\s+edit[^\r\n]*--draft=false'
+)) {
+  if ($devPublish -notmatch $required) {
+    throw "Private Dev publication is missing required control: $required"
+  }
+}
+if ($devPublish -match 'secrets\.GITHUB_TOKEN' -or $devPublish -match 'SessionDock/releases') {
+  throw "Private Dev publication must not use production release credentials or endpoints."
+}
+
 $productionFiles = @("release.yml", "publish-release.yml", "release-macos.yml")
 foreach ($name in $productionFiles) {
   $content = Get-Content (Join-Path $workflowDirectory $name) -Raw
@@ -57,10 +81,10 @@ if ($publish -notmatch 'environment:\s*production-release') {
   throw "Production publication must use the production-release environment."
 }
 
-$publicationMatches = @($workflows | ForEach-Object {
-  [regex]::Matches((Get-Content $_.FullName -Raw), 'gh\s+release\s+edit[^\r\n]*--draft=false')
+$productionPublicationMatches = @(@($release, $publish, $macos) | ForEach-Object {
+  [regex]::Matches($_, 'gh\s+release\s+edit[^\r\n]*--draft=false')
 })
-if ($publicationMatches.Count -ne 1 -or $publish -notmatch 'gh\s+release\s+edit[^\r\n]*--draft=false') {
+if ($productionPublicationMatches.Count -ne 1 -or $publish -notmatch 'gh\s+release\s+edit[^\r\n]*--draft=false') {
   throw "Exactly one production publication command must exist in publish-release.yml."
 }
 

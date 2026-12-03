@@ -13,6 +13,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 [features]
 default = []
 dev-edition = []
+dev-updater = ["dev-edition"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

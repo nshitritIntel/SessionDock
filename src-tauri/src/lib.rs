@@ -71,7 +71,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init());
 
-    #[cfg(not(feature = "dev-edition"))]
+    #[cfg(any(not(feature = "dev-edition"), feature = "dev-updater"))]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
 
     builder
@@ -117,6 +117,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::build_info::get_build_info,
+            commands::dev_updater::get_dev_updater_status,
+            commands::dev_updater::configure_dev_updater_token,
+            commands::dev_updater::delete_dev_updater_token,
+            commands::dev_updater::check_dev_update,
+            commands::dev_updater::install_dev_update,
             commands::sessions::create_session,
             commands::sessions::get_sessions,
             commands::sessions::get_session,

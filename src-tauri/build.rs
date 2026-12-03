@@ -6,6 +6,7 @@ fn main() {
         "SESSIONDOCK_BUILD_DATE",
         "SESSIONDOCK_BUILD_NUMBER",
         "SESSIONDOCK_UPDATE_CHANNEL",
+        "SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY",
     ] {
         println!("cargo:rerun-if-env-changed={variable}");
     }

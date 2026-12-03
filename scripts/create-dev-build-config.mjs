@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const [, , version, outputPath] = process.argv;
+const [, , version, outputPath, mode] = process.argv;
 const prereleasePattern = /^\d+\.\d+\.\d+-(?:dev|rc)\.\d+$/;
 
 if (!version || !prereleasePattern.test(version)) {
@@ -16,9 +16,19 @@ if (!outputPath) {
   process.exit(1);
 }
 
+if (mode && mode !== "--updater") {
+  console.error("The optional mode must be --updater.");
+  process.exit(1);
+}
+
+const config = { version };
+if (mode === "--updater") {
+  config.bundle = { createUpdaterArtifacts: true };
+}
+
 writeFileSync(
   resolve(outputPath),
-  `${JSON.stringify({ version }, null, 2)}\n`,
+  `${JSON.stringify(config, null, 2)}\n`,
   {
     encoding: "utf8",
     flag: "wx",

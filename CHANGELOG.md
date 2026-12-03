@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add pre-migration SQLite backups, newer-schema rejection, Stable/Dev acceptance procedures, and documented recovery steps
 - Add permanent production-safety agent instructions and development, architecture, release, and rollback documentation
 - Add traceable Dev build information, generated prerelease package metadata, SHA-256 files, and 30-day artifact retention
+- Add a feature-gated private Dev updater with OS-vault token storage, authenticated backend requests, strict prerelease ordering, separate signing trust, and explicit install approval
+- Add a protected manual workflow for immutable signed Windows Dev updates in the dedicated private distribution repository
 
 ### Changed
 
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Exclude the production updater and production signing credentials from Dev builds, clear inherited production updater trust, isolate the Dev OS-vault service, and refuse release artifact replacement
 - Patch the development-only `ws` dependency to remove the unbounded automatic-pong denial-of-service advisory
 - Enforce immutable action pins, read-only Dev permissions, manual production triggers, and the single authorized publication path in CI
+- Keep Dev update credentials out of frontend state, logs, SQLite, URLs, and binaries; reject missing authorization, Stable/RC versions, replay, downgrade, and mismatched install requests
 
 ## [2.1.2] - 2026-12-01
 
