@@ -224,5 +224,7 @@ jobs:
           DISTRIBUTION_REPOSITORY: nshitritIntel/SessionDock-Dev-Releases
           DEV_VERSION: ${{ inputs.version }}
         run: |
-          gh release edit "v$env:DEV_VERSION" --repo $env:DISTRIBUTION_REPOSITORY --draft=false --prerelease=false --latest
+          $releaseId = gh api "repos/$env:DISTRIBUTION_REPOSITORY/releases/tags/v$env:DEV_VERSION" --jq '.id'
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($releaseId)) { throw 'Private Dev release lookup failed.' }
+          gh api --method PATCH "repos/$env:DISTRIBUTION_REPOSITORY/releases/$releaseId" -F draft=false -F prerelease=false -f make_latest=true *> $null
           if ($LASTEXITCODE -ne 0) { throw 'Private Dev release publication failed.' }

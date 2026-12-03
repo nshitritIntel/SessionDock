@@ -47,7 +47,8 @@ foreach ($required in @(
   'secrets\.DEV_DISTRIBUTION_TOKEN',
   'vars\.TAURI_DEV_SIGNING_PUBLIC_KEY',
   '--features dev-updater',
-  'gh\s+release\s+edit[^\r\n]*--draft=false'
+  'gh\s+api[^\r\n]*--method PATCH[^\r\n]*releases/\$releaseId',
+  'draft=false'
 )) {
   if ($devPublish -notmatch $required) {
     throw "Private Dev publication is missing required control: $required"
