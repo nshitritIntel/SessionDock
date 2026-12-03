@@ -102,11 +102,19 @@ jobs:
           DISTRIBUTION_REPOSITORY: nshitritIntel/SessionDock-Dev-Releases
           DEV_VERSION: ${{ inputs.version }}
         run: |
+          $previousErrorPreference = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
           gh release view "v$env:DEV_VERSION" --repo $env:DISTRIBUTION_REPOSITORY *> $null
-          if ($LASTEXITCODE -eq 0) { throw 'This immutable Dev release already exists.' }
+          $existingReleaseExit = $LASTEXITCODE
 
           $latestJson = gh api "repos/$env:DISTRIBUTION_REPOSITORY/releases/latest" 2>$null
-          if ($LASTEXITCODE -eq 0) {
+          $latestReleaseExit = $LASTEXITCODE
+          $ErrorActionPreference = $previousErrorPreference
+
+          if ($existingReleaseExit -eq 0) { throw 'This immutable Dev release already exists.' }
+          if ($existingReleaseExit -ne 1) { throw 'Unable to verify Dev release immutability.' }
+
+          if ($latestReleaseExit -eq 0) {
             $latest = $latestJson | ConvertFrom-Json
             $current = [regex]::Match([string]$latest.tag_name, '^v?(\d+)\.(\d+)\.(\d+)-dev\.(\d+)$')
             $requested = [regex]::Match($env:DEV_VERSION, '^(\d+)\.(\d+)\.(\d+)-dev\.(\d+)$')
@@ -119,7 +127,7 @@ jobs:
                 throw 'The requested Dev version does not advance the current private release.'
               }
             }
-          } elseif ($LASTEXITCODE -ne 1) {
+          } elseif ($latestReleaseExit -ne 1) {
             throw 'Unable to verify the current private Dev release.'
           }
 
