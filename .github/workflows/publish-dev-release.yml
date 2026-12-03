@@ -115,7 +115,7 @@ jobs:
             $existingRelease = $existingReleaseJson | ConvertFrom-Json
             if (-not $existingRelease.isDraft) { throw 'This immutable Dev release already exists.' }
             if ([string]$existingRelease.tagName -cne "v$env:DEV_VERSION") { throw 'The existing private draft tag is invalid.' }
-            gh release delete "v$env:DEV_VERSION" --repo $env:DISTRIBUTION_REPOSITORY --yes --cleanup-tag
+            gh release delete "v$env:DEV_VERSION" --repo $env:DISTRIBUTION_REPOSITORY --yes
             if ($LASTEXITCODE -ne 0) { throw 'Unable to replace the existing private Dev draft.' }
           } elseif ($existingReleaseExit -ne 1) {
             throw 'Unable to verify Dev release immutability.'

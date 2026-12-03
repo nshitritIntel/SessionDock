@@ -48,7 +48,7 @@ foreach ($required in @(
   'vars\.TAURI_DEV_SIGNING_PUBLIC_KEY',
   '--features dev-updater',
   'gh\s+release\s+view[^\r\n]*--json\s+isDraft,tagName',
-  'gh\s+release\s+delete[^\r\n]*--yes\s+--cleanup-tag',
+  'gh\s+release\s+delete[^\r\n]*--yes',
   'gh\s+release\s+view[^\r\n]*--json\s+databaseId',
   'gh\s+api[^\r\n]*--method PATCH[^\r\n]*releases/\$releaseId',
   'draft=false'
