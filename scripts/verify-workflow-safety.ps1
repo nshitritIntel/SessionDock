@@ -57,6 +57,9 @@ foreach ($required in @(
 if ($devPublish -match 'secrets\.GITHUB_TOKEN' -or $devPublish -match 'SessionDock/releases') {
   throw "Private Dev publication must not use production release credentials or endpoints."
 }
+if ($devPublish -notmatch "(?s)- name: Refuse duplicate or out-of-order release.*?\`$existingReleaseExit = \`$LASTEXITCODE.*?\`$latestReleaseExit = \`$LASTEXITCODE.*?\`$ErrorActionPreference = \`$previousErrorPreference.*?exit 0\s*\r?\n\s*- name: Build signed Windows updater artifacts") {
+  throw "Private Dev publication must handle an empty release feed without propagating an expected native exit code."
+}
 
 $productionFiles = @("release.yml", "publish-release.yml", "release-macos.yml")
 foreach ($name in $productionFiles) {
