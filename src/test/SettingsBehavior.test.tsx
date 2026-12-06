@@ -88,11 +88,16 @@ describe("settings runtime behavior", () => {
       defaultQuickConnectCredentialProfileId: "credential-1",
     });
 
-    render(<QuickConnect onConnect={vi.fn()} onCancel={vi.fn()} />);
+    const dialog = render(<QuickConnect onConnect={vi.fn()} onCancel={vi.fn()} />);
 
     expect(screen.getByLabelText("sshAuth.credentialProfile")).toHaveValue("credential-1");
     expect(screen.getByDisplayValue("netadmin")).toBeDisabled();
     expect(screen.queryByDisplayValue("vault://credential-1")).not.toBeInTheDocument();
+    for (const protocol of ["telnet", "bmc"] as const) {
+      dialog.rerender(<QuickConnect key={protocol} initialConfig={{ protocol }} onConnect={vi.fn()} onCancel={vi.fn()} />);
+      expect(screen.getByDisplayValue("fallback-user")).toBeEnabled();
+      expect(screen.queryByDisplayValue("netadmin")).not.toBeInTheDocument();
+    }
   });
 
   it("keeps explicit Quick Connect values ahead of saved defaults", () => {

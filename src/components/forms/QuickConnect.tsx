@@ -40,7 +40,9 @@ export function QuickConnect({ onConnect, onCancel, initialConfig }: QuickConnec
   const requestedCredentialProfileId = hasInitialCredentialProfile
     ? initialConfig?.credential_profile_id
     : defaults.defaultQuickConnectCredentialProfileId;
-  const defaultCredential = passwordCredentials.find((credential) => credential.id === requestedCredentialProfileId);
+  const defaultCredential = (initialConfig?.protocol ?? defaultProtocol) === "ssh"
+    ? passwordCredentials.find((credential) => credential.id === requestedCredentialProfileId)
+    : undefined;
   const initialUsername = hasOwnSetting(initialConfig, "username")
     ? initialConfig?.username || ""
     : defaultCredential?.username || (hasInitialCredentialProfile ? "" : defaults.defaultQuickConnectUsername);

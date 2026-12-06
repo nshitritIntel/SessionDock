@@ -150,14 +150,14 @@ export function TerminalPaneLayout({
                 (terminalTab.protocol === "ssh" ? 22 : 23)
               }
               protocol={terminalTab.protocol}
-              username={terminalTab.username ?? session?.username}
+              username={terminalTab.quickConnectPasswordAuth ? terminalTab.username : terminalTab.username ?? session?.username}
               password={terminalTab.password}
-              authenticationMethod={session?.authentication_method}
+              authenticationMethod={terminalTab.quickConnectPasswordAuth ? "password" : session?.authentication_method}
               credentialProfileId={
-                terminalTab.credentialProfileId ??
+                terminalTab.quickConnectPasswordAuth ? terminalTab.credentialProfileId : terminalTab.credentialProfileId ??
                 session?.credential_profile_id
               }
-              privateKeyReference={session?.private_key_reference}
+              privateKeyReference={terminalTab.quickConnectPasswordAuth ? undefined : session?.private_key_reference}
               jumpHostIds={session?.jump_host_ids}
               serialBaudRate={
                 terminalTab.serialBaudRate ?? session?.serial_baud_rate ?? 9600

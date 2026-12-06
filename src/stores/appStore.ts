@@ -147,6 +147,7 @@ export interface TerminalTab {
   protocol: Protocol;
   username?: string;
   password?: string;
+  quickConnectPasswordAuth?: boolean;
   credentialProfileId?: string;
   serialBaudRate?: number;
   keepaliveInterval?: number;
