@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 16;
+const LATEST_SCHEMA_VERSION: i32 = 17;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -192,6 +192,13 @@ impl Database {
                 "INSERT INTO schema_version (version) VALUES (?1)",
                 params![16],
             )?;
+        }
+
+        if current_version < 17 {
+            let transaction = conn.unchecked_transaction()?;
+            transaction.execute_batch(include_str!("migrations/017_inventory_targets.sql"))?;
+            transaction.execute("INSERT INTO schema_version(version) VALUES (17)", [])?;
+            transaction.commit()?;
         }
 
         log::info!(

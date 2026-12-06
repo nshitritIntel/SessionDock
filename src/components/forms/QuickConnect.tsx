@@ -14,6 +14,7 @@ interface QuickConnectProps {
 }
 
 export interface QuickConnectConfig extends Partial<BmcSessionConfig> {
+  workspaceTargetId?: string;
   host: string;
   port: number;
   protocol: Protocol;

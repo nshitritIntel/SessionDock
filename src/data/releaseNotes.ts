@@ -29,6 +29,7 @@ export const bundledReleaseNotes: BundledReleaseNote[] = [
         titleKey: "releaseNotes.sections.new",
         itemKeys: [
           "releaseNotes.entries.dev213.quickConnect",
+          "releaseNotes.entries.dev213.netbox",
           "releaseNotes.entries.dev213.deviceNotes",
         ],
       },

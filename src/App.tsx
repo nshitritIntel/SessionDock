@@ -11,7 +11,7 @@ import { useAppStore } from "./stores/appStore";
 import { useSessionStore } from "./stores/sessionStore";
 import { useToastStore } from "./stores/toastStore";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { createDeviceNote, createFolder, createSession, getCredentialProfiles, getFolders, getSessionGroups, getSessions, updateDeviceNote, updateSession, type InventoryDevice } from "./api/commands";
+import { createDeviceNote, createFolder, createSession, getCredentialProfiles, getFolders, getInventoryDevices, getInventorySources, getSessionGroups, getSessions, updateDeviceNote, updateSession, type InventoryDevice } from "./api/commands";
 import { importFolderHierarchy, parseCsvImportData, parseJsonImport } from "./utils/importExport";
 import type { CreateSessionRequest, CreateFolderRequest, Session } from "./types";
 import { safePersistedBmcUrl } from "./utils/bmcUrl";
@@ -79,6 +79,7 @@ function App() {
       username: session.username ?? "",
       credential_profile_id: session.authentication_method === "password" ? session.credential_profile_id : undefined,
       transfer_mode: "scp",
+      workspaceTargetId: session.id,
       saveAsSession: false,
     });
     setQuickConnectOpen(true);
@@ -86,7 +87,7 @@ function App() {
 
   const openInventoryConnect = (device: InventoryDevice) => {
     if (!device.host) return;
-    setQuickConnectInitial({ host: device.host, port: 22, protocol: "ssh", saveAsSession: false });
+    setQuickConnectInitial({ host: device.host, port: 22, protocol: "ssh", saveAsSession: false, workspaceTargetId: device.workspaceTargetId });
     setQuickConnectOpen(true);
   };
 
@@ -107,6 +108,16 @@ function App() {
           setFolders(savedFolders);
           setGroups(savedGroups);
           setCredentials(savedCredentials);
+          if (isDevEdition) {
+            void getInventorySources().then(async sources => {
+              for (const source of sources) {
+                if (cancelled) break;
+                if (!source.tokenConfigured) continue;
+                const page = await getInventoryDevices(source.id).catch(() => null);
+                if (!cancelled && page?.targets) useSessionStore.getState().mergeTargets(page.targets);
+              }
+            }).catch(() => undefined);
+          }
         }
       } catch (error) {
         if (!cancelled) addToast("error", `Failed to load saved data: ${String(error)}`);
@@ -160,10 +171,11 @@ function App() {
 
   const handleQuickConnect = (config: QuickConnectConfig) => {
     const tabId = crypto.randomUUID();
+    const target = useSessionStore.getState().sessions.find(session => session.id === config.workspaceTargetId && session.host === config.host && session.protocol === config.protocol && session.port === config.port);
     addTab({
       id: tabId,
-      sessionId: tabId,
-      sessionName: config.username ? `${config.username}@${config.host}` : config.host,
+      sessionId: target?.id ?? tabId,
+      sessionName: target?.name ?? (config.username ? `${config.username}@${config.host}` : config.host),
       host: config.host,
       port: config.port,
       protocol: config.protocol,

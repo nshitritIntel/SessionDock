@@ -76,6 +76,7 @@ export function createSafeExport(
   sessionTags: Map<string, string[]>,
   deviceNotes: DeviceNote[] = [],
 ): SafeExportData {
+  sessions = sessions.filter(session => !session.inventory_source_id);
   const allTags = new Set<string>();
   sessionTags.forEach((tags) => tags.forEach((t) => allTags.add(t)));
 
@@ -139,6 +140,7 @@ export function createSafeExport(
  * Create CSV export of non-secret session data
  */
 export function createCsvExport(sessions: Session[], folders: Folder[] = []): string {
+  sessions = sessions.filter(session => !session.inventory_source_id);
   const headers = [
     "Record Type", "Folder ID", "Folder Parent ID", "Folder Name", "Folder Sort Order",
     "Name", "Host", "Port", "Protocol", "Username",

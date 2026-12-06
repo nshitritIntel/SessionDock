@@ -111,6 +111,7 @@
     },
     "entries": {
       "dev213": {
+        "netbox": "NetBox Inventory: search devices and connect over SSH without changing NetBox.",
         "paste": "Terminal paste shortcuts now produce exactly one paste operation.",
         "sshResolution": "SSH connections retry every resolved address through the complete handshake while preserving hostname identity.",
         "quickConnect": "Quick Connect can use a saved default username and credential profile without exposing vault secrets.",
@@ -122,6 +123,7 @@
     }
   },
   "inventory": {
+    "deleteCatalogConfirm": "Delete {{name}}, its token, cached devices, and their local notes and history? Imported sessions are kept.",
     "title": "Inventory",
     "sources": "Inventory Sources",
     "readOnly": "Read-only providers",

@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Include NetBox targets in Device Notes, Recent, and workspace connection pickers without a saved profile. Show labeled note priorities in Inventory and announce NetBox in the Dev release notes.
+- Select the Dev badge explicitly for the native Windows executable and running main window.
+
 - Separate owner-approved production draft preparation from final publication and require protected GitHub Environments for both production stages
 - Keep `master` as the authoritative production branch until an owner-approved migration, and align production ancestry checks with the verified branch
 - Run CI across `master`, reserved future `main`, and integration `develop` while pinning external GitHub Actions to immutable revisions and supported action runtimes

@@ -24,6 +24,10 @@ export async function getSession(id: string): Promise<Session> {
   return nativeInvoke("get_session", { id });
 }
 
+export async function recordSessionOpen(id: string): Promise<string> {
+  return nativeInvoke("record_session_open", { id });
+}
+
 export async function updateSession(request: Partial<Session> & { id: string; clear_folder?: boolean }): Promise<Session> {
   return nativeInvoke("update_session", { request });
 }
@@ -107,6 +111,7 @@ export interface InventorySource {
 }
 
 export interface InventoryDevice {
+  workspaceTargetId?: string;
   providerId: "netbox";
   externalId: string;
   name: string;
@@ -125,6 +130,8 @@ export interface InventoryDevice {
 }
 
 export interface InventoryDevicePage {
+  targets: Session[];
+  notePriorities: Record<string, DeviceNotePriority[]>;
   devices: InventoryDevice[];
   total: number;
   truncated: boolean;

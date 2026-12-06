@@ -76,6 +76,10 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            #[cfg(all(target_os = "windows", feature = "dev-edition"))]
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_icon(tauri::include_image!("icons/dev/128x128.png"))?;
+            }
             let app_data_dir = app
                 .path()
                 .app_data_dir()
@@ -123,6 +127,7 @@ pub fn run() {
             commands::dev_updater::check_dev_update,
             commands::dev_updater::install_dev_update,
             commands::sessions::create_session,
+            commands::sessions::record_session_open,
             commands::sessions::get_sessions,
             commands::sessions::get_session,
             commands::sessions::update_session,

@@ -74,7 +74,7 @@ export function NetworkHealthView() {
   const [sampleDetail, setSampleDetail] = useState<MonitorSampleDetail>();
 
   const selectedMonitor = monitors.find((monitor) => monitor.id === selectedMonitorId);
-  const sshSessions = sessions.filter((session) => session.protocol === "ssh");
+  const sshSessions = sessions.filter((session) => session.protocol === "ssh" && session.host);
 
   const refreshOverview = async () => {
     const [nextMonitors, nextIncidents, nextMaintenance] = await Promise.all([

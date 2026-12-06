@@ -99,6 +99,20 @@ pub fn get_sessions(
 }
 
 #[tauri::command]
+pub fn record_session_open(db: State<'_, Database>, id: String) -> Result<String, AppError> {
+    uuid::Uuid::parse_str(&id).map_err(|_| AppError::Validation("Invalid session ID".into()))?;
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    if db.conn().execute(
+        "UPDATE sessions SET last_connected_at=?1, connection_count=connection_count+1 WHERE id=?2",
+        rusqlite::params![now, id],
+    )? == 0
+    {
+        return Err(AppError::NotFound("Session not found".into()));
+    }
+    Ok(now)
+}
+
+#[tauri::command]
 pub fn get_session(db: State<'_, Database>, id: String) -> Result<Session, AppError> {
     let conn = db.conn();
     get_session_by_id(&conn, &id)
@@ -114,6 +128,21 @@ pub fn update_session(
 
     // Build dynamic update
     let existing = get_session_by_id(&conn, &request.id)?;
+    if existing.inventory_source_id.is_some() {
+        if let Some(favorite) = request
+            .favorite
+            .filter(|_| request.host.is_none() && request.name.is_none())
+        {
+            conn.execute(
+                "UPDATE sessions SET favorite=?1 WHERE id=?2",
+                rusqlite::params![favorite, request.id],
+            )?;
+            return get_session_by_id(&conn, &request.id);
+        }
+        return Err(AppError::Validation(
+            "Import the Inventory device to customize its connection profile".into(),
+        ));
+    }
     let jump_host_ids = request
         .jump_host_ids
         .as_deref()
@@ -304,8 +333,10 @@ fn get_session_by_id(conn: &rusqlite::Connection, id: &str) -> Result<Session, A
     Ok(session)
 }
 
-fn row_to_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
+pub(super) fn row_to_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
     Ok(Session {
+        inventory_source_id: row.get("inventory_source_id")?,
+        inventory_external_id: row.get("inventory_external_id")?,
         id: row.get(0)?,
         name: row.get(1)?,
         host: row.get(2)?,

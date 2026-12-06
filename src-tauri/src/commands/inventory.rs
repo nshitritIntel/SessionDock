@@ -43,6 +43,8 @@ pub struct ConfigureInventorySourceRequest {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryDevicePage {
+    targets: Vec<crate::models::Session>,
+    note_priorities: std::collections::HashMap<String, Vec<String>>,
     devices: Vec<InventoryDevice>,
     total: u64,
     truncated: bool,
@@ -117,14 +119,19 @@ pub fn configure_inventory_source(
     let now = chrono::Utc::now().to_rfc3339();
     if let Some(id) = request.id {
         validate_uuid(&id, "inventory source ID")?;
-        let (vault_reference, created_at) = db
+        let (vault_reference, created_at, previous_url) = db
             .conn()
             .query_row(
-                "SELECT vault_reference, created_at FROM inventory_sources WHERE id = ?1 AND provider_id = 'netbox'",
+                "SELECT vault_reference, created_at, base_url FROM inventory_sources WHERE id = ?1 AND provider_id = 'netbox'",
                 rusqlite::params![id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)),
             )
             .map_err(|_| AppError::NotFound("Inventory source not found".into()))?;
+        if previous_url != base_url {
+            return Err(AppError::Validation(
+                "Add a new source for a different NetBox URL".into(),
+            ));
+        }
         let vault = credential_vault::get_vault();
         let previous_token = vault.get_secret(&vault_reference)?.map(Zeroizing::new);
         if let Some(token) = replacement_token.as_deref() {
@@ -253,11 +260,70 @@ pub async fn get_inventory_devices(
     let query = validate_query(query.as_deref())?;
     let source = load_source(&db, &source_id)?;
     let page = fetch_devices(&source, query.as_deref(), DEVICE_LIMIT).await?;
+    let (targets, note_priorities) = cache_targets(&db, &source, &page.devices)?;
     Ok(InventoryDevicePage {
+        targets,
+        note_priorities,
         devices: page.devices,
         total: page.total,
         truncated: page.truncated,
     })
+}
+
+type CatalogPage = (
+    Vec<crate::models::Session>,
+    std::collections::HashMap<String, Vec<String>>,
+);
+
+fn cache_targets(
+    db: &Database,
+    source: &StoredSource,
+    devices: &[InventoryDevice],
+) -> Result<CatalogPage, AppError> {
+    let mut targets = Vec::with_capacity(devices.len());
+    let mut priorities = std::collections::HashMap::new();
+    let mut conn = db.conn();
+    let transaction = conn.transaction()?;
+    let current: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM inventory_sources WHERE id=?1 AND base_url=?2)",
+        rusqlite::params![source.id, source.base_url],
+        |row| row.get(0),
+    )?;
+    if !current {
+        return Err(AppError::Validation(
+            "Inventory source changed; refresh devices".into(),
+        ));
+    }
+    {
+        let mut insert = transaction.prepare("INSERT INTO sessions(id, name, host, authentication_method, inventory_source_id, inventory_external_id, device_type, vendor, model) VALUES (?1, ?2, ?3, 'manual', ?4, ?5, ?6, ?7, ?8) ON CONFLICT(inventory_source_id, inventory_external_id) DO UPDATE SET name=excluded.name, host=excluded.host, device_type=excluded.device_type, vendor=excluded.vendor, model=excluded.model RETURNING *")?;
+        let mut levels = transaction.prepare(
+            "SELECT DISTINCT priority FROM device_notes WHERE session_id=?1 AND completed=0",
+        )?;
+        for device in devices {
+            let target = insert.query_row(
+                rusqlite::params![
+                    uuid::Uuid::new_v4().to_string(),
+                    device.name,
+                    device.host.as_deref().unwrap_or(""),
+                    source.id,
+                    device.external_id,
+                    device.device_type,
+                    device.vendor,
+                    device.model
+                ],
+                super::sessions::row_to_session,
+            )?;
+            priorities.insert(
+                device.external_id.clone(),
+                levels
+                    .query_map([&target.id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<Vec<String>>>()?,
+            );
+            targets.push(target);
+        }
+    }
+    transaction.commit()?;
+    Ok((targets, priorities))
 }
 
 fn load_source(db: &Database, id: &str) -> Result<StoredSource, AppError> {
@@ -464,6 +530,35 @@ mod tests {
             self.secrets.lock().unwrap().remove(key);
             Ok(())
         }
+    }
+
+    #[test]
+    fn inventory_catalog_preserves_identity_and_note_levels_across_refresh() {
+        let db = Database::new(std::path::Path::new(":memory:")).unwrap();
+        let page = crate::providers::netbox::parse_devices(
+            br#"{"count":1,"results":[{"id":1,"name":"switch"}]}"#,
+            1,
+        )
+        .unwrap();
+        let mut ids = Vec::new();
+        for key in ["a", "b"] {
+            let source = super::StoredSource {
+                id: key.into(),
+                base_url: "https://example.test/".into(),
+                vault_reference: key.into(),
+            };
+            db.conn().execute("INSERT INTO inventory_sources(id,provider_id,name,base_url,vault_reference,created_at,updated_at) VALUES (?1,'netbox',?1,?2,?1,'now','now')",rusqlite::params![key,source.base_url]).unwrap();
+            let (targets, levels) = super::cache_targets(&db, &source, &page.devices).unwrap();
+            let target = &targets[0];
+            assert!(target.host.is_empty() && target.credential_profile_id.is_none());
+            assert!(levels["1"].is_empty());
+            db.conn().execute("INSERT INTO device_notes(id,session_id,priority,content,created_at,updated_at) VALUES (?1,?1,'high','check','now','now')",[&target.id]).unwrap();
+            let (again, levels) = super::cache_targets(&db, &source, &page.devices).unwrap();
+            assert_eq!(again[0].id, target.id);
+            assert_eq!(levels["1"], ["high"]);
+            ids.push(target.id.clone());
+        }
+        assert_ne!(ids[0], ids[1]);
     }
 
     #[test]

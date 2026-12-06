@@ -12,6 +12,7 @@ import {
 } from "../../api/commands";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useToastStore } from "../../stores/toastStore";
+import { NotePriorityBadge } from "../NotePriorityBadge";
 
 const priorities: DeviceNotePriority[] = ["low", "normal", "high", "critical"];
 
@@ -93,6 +94,7 @@ export function NotesView() {
   };
 
   const sessionById = new Map(sessions.map((session) => [session.id, session]));
+  const deviceOptions = sessions.map(session => <option key={session.id} value={session.id}>{session.name}{session.inventory_source_id ? ` · NetBox${session.host ? ` · ${session.host}` : ""}` : ""}</option>);
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-dock-bg">
@@ -119,7 +121,7 @@ export function NotesView() {
           className="h-8 min-w-48 rounded-md border border-dock-border bg-dock-sidebar px-2 text-[12px] text-dock-text outline-none focus:border-dock-accent"
         >
           <option value="">{t("notes.allDevices")}</option>
-          {sessions.map((session) => <option key={session.id} value={session.id}>{session.name}</option>)}
+          {deviceOptions}
         </select>
       </header>
 
@@ -131,7 +133,7 @@ export function NotesView() {
           className="h-9 rounded-md border border-dock-border bg-dock-sidebar px-2 text-[12px] text-dock-text outline-none focus:border-dock-accent"
         >
           <option value="" disabled>{t("notes.selectDevice")}</option>
-          {sessions.map((session) => <option key={session.id} value={session.id}>{session.name}</option>)}
+          {deviceOptions}
         </select>
         <textarea
           value={content}
@@ -191,7 +193,7 @@ export function NotesView() {
                     <div className="mb-1 flex flex-wrap items-center gap-2 text-[10px] text-dock-text-muted">
                       <span className="font-medium text-dock-text">{session?.name ?? t("notes.unknownDevice")}</span>
                       {session?.host && <span dir="ltr">{session.host}</span>}
-                      <span className={`rounded px-1.5 py-0.5 priority-${note.priority}`}>{t(`notes.priorities.${note.priority}`)}</span>
+                      <NotePriorityBadge priority={note.priority} />
                       {note.dueDate && <span>{t("notes.due", { date: note.dueDate })}</span>}
                     </div>
                     <p className={`whitespace-pre-wrap break-words text-[12px] text-dock-text ${note.completed ? "line-through" : ""}`}>{note.content}</p>

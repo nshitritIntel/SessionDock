@@ -9,10 +9,12 @@ import {
   getInventorySources,
   testInventorySource,
   type InventoryDevice,
+  type DeviceNotePriority,
   type InventorySource,
 } from "../../api/commands";
 import { useSessionStore } from "../../stores/sessionStore";
 import { useToastStore } from "../../stores/toastStore";
+import { NotePriorityBadge } from "../NotePriorityBadge";
 
 interface InventoryViewProps {
   onConnect: (device: InventoryDevice) => void;
@@ -26,6 +28,7 @@ export function InventoryView({ onConnect }: InventoryViewProps) {
   const [sources, setSources] = useState<InventorySource[]>([]);
   const [selectedSourceId, setSelectedSourceId] = useState("");
   const [devices, setDevices] = useState<InventoryDevice[]>([]);
+  const [levels, setLevels] = useState<Record<string, DeviceNotePriority[]>>({});
   const [total, setTotal] = useState(0);
   const [truncated, setTruncated] = useState(false);
   const [query, setQuery] = useState("");
@@ -65,10 +68,17 @@ export function InventoryView({ onConnect }: InventoryViewProps) {
     }
     let cancelled = false;
     setLoadingDevices(true);
+    setDevices([]);
+    setLevels({});
+    setTotal(0);
+    setTruncated(false);
     void getInventoryDevices(selectedSourceId, deferredQuery || undefined)
       .then((page) => {
         if (cancelled) return;
-        setDevices(page.devices);
+        if (page.targets) useSessionStore.getState().mergeTargets(page.targets);
+        const ids = new Map(page.targets?.map(target => [target.inventory_external_id, target.id]));
+        setDevices(page.devices.map(device => ids.has(device.externalId) ? { ...device, workspaceTargetId: ids.get(device.externalId) } : device));
+        setLevels(page.notePriorities ?? {});
         setTotal(page.total);
         setTruncated(page.truncated);
       })
@@ -141,9 +151,10 @@ export function InventoryView({ onConnect }: InventoryViewProps) {
   };
 
   const removeSource = async (source: InventorySource) => {
-    if (!window.confirm(t("inventory.deleteConfirm", { name: source.name }))) return;
+    if (!window.confirm(t("inventory.deleteCatalogConfirm", { name: source.name }))) return;
     try {
       await deleteInventorySource(source.id);
+      useSessionStore.setState(state => ({ sessions: state.sessions.filter(session => session.inventory_source_id !== source.id) }));
       const remaining = sources.filter((item) => item.id !== source.id);
       setSources(remaining);
       setSelectedSourceId(remaining[0]?.id ?? "");
@@ -179,7 +190,7 @@ export function InventoryView({ onConnect }: InventoryViewProps) {
   };
 
   const selectedSource = sources.find((source) => source.id === selectedSourceId);
-  const existingHosts = new Set(sessions.map((session) => session.host.toLocaleLowerCase()));
+  const existingHosts = new Set(sessions.filter(session => !session.inventory_source_id).map((session) => session.host.toLocaleLowerCase()));
 
   return (
     <div className="flex h-full overflow-hidden bg-dock-bg">
@@ -248,6 +259,7 @@ export function InventoryView({ onConnect }: InventoryViewProps) {
                   <th className="px-3 py-2 text-start font-medium">{t("inventory.platform")}</th>
                   <th className="px-3 py-2 text-start font-medium">{t("inventory.location")}</th>
                   <th className="px-3 py-2 text-start font-medium">{t("inventory.status")}</th>
+                  <th className="px-3 py-2 text-start font-medium">{t("notes.priority")}</th>
                   <th className="px-3 py-2 text-end font-medium">{t("inventory.actions")}</th>
                 </tr>
               </thead>
@@ -261,6 +273,7 @@ export function InventoryView({ onConnect }: InventoryViewProps) {
                       <td className="px-3 py-2.5 text-dock-text-muted">{[device.vendor, device.model].filter(Boolean).join(" · ") || "—"}</td>
                       <td className="px-3 py-2.5 text-dock-text-muted">{[device.site, device.rack].filter(Boolean).join(" · ") || "—"}</td>
                       <td className="px-3 py-2.5 text-dock-text-muted">{device.status ?? "—"}</td>
+                      <td className="px-3 py-2.5"><div className="flex flex-wrap gap-1">{(["critical", "high", "normal", "low"] as const).filter(priority => levels[device.externalId]?.includes(priority)).map(priority => <NotePriorityBadge key={priority} priority={priority} />)}</div></td>
                       <td className="px-3 py-2.5">
                         <div className="flex justify-end gap-1.5">
                           <button type="button" onClick={() => onConnect(device)} disabled={!device.host} className="inline-flex items-center gap-1 rounded bg-dock-accent/10 px-2 py-1 text-dock-accent hover:bg-dock-accent/20 disabled:opacity-40"><Cable size={11} /> {t("inventory.connect")}</button>

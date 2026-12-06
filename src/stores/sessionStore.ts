@@ -11,6 +11,7 @@ interface SessionState {
   isLoading: boolean;
 
   setSessions: (sessions: Session[]) => void;
+  mergeTargets: (targets: Session[]) => void;
   addSession: (session: Session) => void;
   updateSessionInStore: (session: Session) => void;
   removeSession: (id: string) => void;
@@ -43,6 +44,11 @@ export const useSessionStore = create<SessionState>((set) => ({
   isLoading: false,
 
   setSessions: (sessions) => set({ sessions }),
+  mergeTargets: (targets) => set((state) => {
+    const catalog = new Map(state.sessions.map(session => [session.id, session]));
+    for (const target of targets) catalog.set(target.id, target);
+    return { sessions: [...catalog.values()] };
+  }),
   addSession: (session) =>
     set((state) => ({ sessions: [...state.sessions, session] })),
   updateSessionInStore: (session) =>

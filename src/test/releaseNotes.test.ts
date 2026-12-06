@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { isReleaseUnread, releaseNoteForVersion, releaseReadToken } from "../data/releaseNotes";
 import { storageKeyFor } from "../config/edition";
+import en from "../locales/en.json";
+import he from "../locales/he.json";
 
 describe("bundled release notes", () => {
+  it("announces NetBox Inventory in both Dev locales", () => {
+    expect(releaseNoteForVersion("2.1.3-dev.28", "dev")?.sections.flatMap(section => section.itemKeys)).toContain("releaseNotes.entries.dev213.netbox");
+    for (const locale of [en, he]) expect(locale.releaseNotes.entries.dev213).toHaveProperty("netbox", expect.stringContaining("NetBox"));
+  });
   it("selects only the installed version and edition", () => {
     expect(releaseNoteForVersion("2.1.3-dev.17", "dev")?.id).toBe("2.1.3-dev");
     expect(releaseNoteForVersion("2.1.3-dev.17", "stable")).toBeUndefined();

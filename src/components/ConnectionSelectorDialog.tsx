@@ -34,7 +34,7 @@ export function ConnectionSelectorDialog({
 }: ConnectionSelectorDialogProps) {
   const { t } = useTranslation();
   const tabs = useAppStore((state) => state.tabs);
-  const sessions = useSessionStore((state) => state.sessions).filter((session) => session.protocol === "ssh");
+  const sessions = useSessionStore((state) => state.sessions).filter((session) => session.protocol === "ssh" && session.host);
   const connectedTargets = tabs.flatMap<ConnectedSshTarget>((tab) => {
     if (tab.protocol !== "ssh") return [];
     const paneIds = listTerminalPaneIds(tab.paneLayout ?? { type: "pane", id: tab.id });
@@ -79,11 +79,12 @@ export function ConnectionSelectorDialog({
           )}
           {sessions.length > 0 && (
             <section aria-labelledby="saved-targets-title">
-              <h4 id="saved-targets-title" className="flex items-center gap-1 px-3 pb-1 pt-2 text-[9px] font-semibold uppercase text-dock-text-muted"><Bookmark size={10} />{t("connectionSelector.saved")}</h4>
+              <h4 id="saved-targets-title" className="flex items-center gap-1 px-3 pb-1 pt-2 text-[9px] font-semibold uppercase text-dock-text-muted"><Bookmark size={10} />{t("connectionSelector.saved")}{sessions.some(session => session.inventory_source_id) && ` / ${t("inventory.title")}`}</h4>
               {sessions.map((session) => (
                 <button key={session.id} type="button" autoFocus={connectedTargets.length === 0 && session === sessions[0]} onClick={() => onSaved(session)} className="flex w-full items-center gap-2 border-t border-dock-border/50 px-3 py-2 text-start hover:bg-dock-surface focus:bg-dock-surface focus:outline-none">
                   <span className="h-2 w-2 flex-shrink-0 rounded-full bg-dock-text-muted" />
                   <TargetLabel name={session.name} host={session.host} />
+                  {session.inventory_source_id && <span className="text-[10px] text-dock-text-muted">NetBox</span>}
                 </button>
               ))}
             </section>

@@ -6,6 +6,7 @@ import { useSessionStore } from "../stores/sessionStore";
 import type { Session } from "../types";
 
 const api = vi.hoisted(() => ({
+  recordSessionOpen: vi.fn().mockResolvedValue("2026-12-01T00:00:00.000Z"),
   deleteSessionGroup: vi.fn(),
   getSessionGroupMembers: vi.fn(),
   setSessionGroupMembers: vi.fn(),

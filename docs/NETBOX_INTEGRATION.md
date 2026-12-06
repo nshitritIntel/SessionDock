@@ -44,6 +44,10 @@ Stable and Dev use separate credential-vault namespaces. Configure disposable De
 
 ## Device actions
 
+Dev loads the first page of each configured source at startup. Inventory searches add further results to a local device catalog. Cached targets are identified by source and NetBox device ID, not by address. They are available to Device Notes and session-based tools without importing them. Diagnostics, transfers, and tunnels still require a live authenticated SSH connection. Devices without a primary IP can have notes but cannot connect.
+
+Inventory shows the priority of open notes: low (gray), normal (blue), high (red), and critical (purple). Recent records opened saved and Inventory sessions, including after a restart. Ordinary session exports omit unimported Inventory targets and their notes. Removing a source removes its cached devices, notes, and history, but not explicitly imported profiles. Add a new source to change NetBox instances.
+
 **Connect** opens SSH Quick Connect with the device's normalized primary address, port 22, and no saved session or credential.
 
 **Import** creates a local SSH session with manual authentication. It copies normalized, non-secret metadata such as name, address, vendor, model, device type, site/rack description, and tags. It does not write to NetBox or import the NetBox API token into the session.
@@ -56,4 +60,4 @@ Stable and Dev use separate credential-vault namespaces. Configure disposable De
 - Primary IP prefix lengths are removed before Quick Connect or import.
 - NetBox custom fields are intentionally not exposed.
 - Imported sessions default to SSH on port 22 and manual authentication; adjust the local session afterward when required.
-- NetBox webhooks, writeback, synchronization jobs, background polling, and automatic session updates are not supported.
+- Cached metadata reflects the last successful fetch; it is not a live membership or reachability check. There is no periodic polling, webhook, or writeback.

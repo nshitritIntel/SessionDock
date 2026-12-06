@@ -121,7 +121,19 @@ describe("InventoryView", () => {
     expect(api.configureInventorySource).not.toHaveBeenCalled();
   });
 
-  it("searches the selected source and disables device actions without a host", async () => {
+  it("shows open priorities and passes the unimported device identity to Quick Connect", async () => {
+    api.getInventoryDevices.mockResolvedValueOnce({ devices: [device], total: 1, truncated: false, targets: [{ id: "target-1", inventory_source_id: source.id, inventory_external_id: device.externalId, host: device.host }], notePriorities: { "17": ["high", "normal"] } });
+    api.getInventorySources.mockResolvedValue([source]);
+    const onConnect = vi.fn();
+    await renderInventory(onConnect);
+    expect(await screen.findByText("notes.priorities.high")).toHaveClass("bg-red-700");
+    expect(screen.getByText("notes.priorities.normal")).toHaveClass("bg-blue-700");
+    fireEvent.click(screen.getByRole("button", { name: "inventory.connect" }));
+    expect(onConnect).toHaveBeenCalledWith({ ...device, workspaceTargetId: "target-1" });
+    expect(screen.getByRole("button", { name: "inventory.import" })).toBeEnabled();
+  });
+
+  it("searches the selected source and disables connection without a host", async () => {
     const deviceWithoutHost = { ...device, externalId: "18", name: "leaf-unaddressed", host: undefined };
     api.getInventorySources.mockResolvedValue([source]);
     api.getInventoryDevices.mockResolvedValue({ devices: [deviceWithoutHost], total: 1, truncated: false });

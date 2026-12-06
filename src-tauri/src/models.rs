@@ -2,6 +2,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
+    pub inventory_source_id: Option<String>,
+    pub inventory_external_id: Option<String>,
     pub id: String,
     pub name: String,
     pub host: String,
