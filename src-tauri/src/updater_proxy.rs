@@ -1,7 +1,13 @@
 #[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 const STABLE_UPDATE_ENDPOINT: &str =
     "https://github.com/nshitritIntel/SessionDock/releases/latest/download/latest.json";
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(
+    all(
+        target_os = "windows",
+        any(not(feature = "dev-edition"), feature = "dev-updater")
+    ),
+    test
+))]
 const DEV_UPDATE_ENDPOINT: &str =
     "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
 
@@ -133,7 +139,13 @@ pub fn private_update_proxy() -> Option<&'static str> {
         .as_deref()
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(
+    all(
+        target_os = "windows",
+        any(not(feature = "dev-edition"), feature = "dev-updater")
+    ),
+    test
+))]
 fn select_proxy(value: &str) -> Option<String> {
     let entries: Vec<&str> = value
         .split(';')
@@ -156,7 +168,10 @@ fn select_proxy(value: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "dev-edition"), feature = "dev-updater", test)
+))]
 mod windows {
     use super::select_proxy;
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, ptr};
