@@ -1,16 +1,22 @@
 use crate::credential_vault::{self, CredentialVault};
 use crate::error::AppError;
-use serde::{Deserialize, Serialize};
+#[cfg(any(feature = "dev-updater", test))]
+use serde::Deserialize;
+use serde::Serialize;
 use tauri::AppHandle;
 use zeroize::{Zeroize, Zeroizing};
 
 const DEV_DISTRIBUTION_REPOSITORY: &str = "nshitritIntel/SessionDock-Dev-Releases";
+#[cfg(feature = "dev-updater")]
 const DEV_RELEASE_API: &str =
     "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
+#[cfg(any(feature = "dev-updater", test))]
 const DEV_RELEASE_ASSET_API: &str =
     "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/assets";
 const DEV_UPDATE_TOKEN_KEY: &str = "dev-updater-github-token";
+#[cfg(feature = "dev-updater")]
 const UPDATE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+#[cfg(any(feature = "dev-updater", test))]
 const MAX_RELEASE_METADATA_BYTES: usize = 1024 * 1024;
 
 const DEV_UPDATE_PUBLIC_KEY: &str = match option_env!("SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY") {
@@ -35,12 +41,14 @@ pub struct DevUpdateMetadata {
     published_at: Option<String>,
 }
 
+#[cfg(any(feature = "dev-updater", test))]
 #[derive(Debug, Deserialize)]
 struct GithubReleaseAsset {
     id: u64,
     name: String,
 }
 
+#[cfg(any(feature = "dev-updater", test))]
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
     tag_name: String,
@@ -102,6 +110,7 @@ fn parse_dev_version(version: &str) -> Option<(u64, u64, u64, u64)> {
     Some((major, minor, patch, build.parse().ok()?))
 }
 
+#[cfg(any(feature = "dev-updater", test))]
 fn is_newer_dev_version(current: &str, remote: &str) -> bool {
     matches!(
         (parse_dev_version(current), parse_dev_version(remote)),
@@ -135,6 +144,7 @@ fn build_updater(app: &AppHandle, token: &str) -> Result<tauri_plugin_updater::U
         .map_err(|_| AppError::Generic("The private Dev updater could not be initialized".into()))
 }
 
+#[cfg(any(feature = "dev-updater", test))]
 fn release_asset_ids(release: &GithubRelease) -> Result<(u64, u64), AppError> {
     if release.draft || release.prerelease {
         return Err(AppError::Validation(
@@ -169,6 +179,7 @@ fn release_asset_ids(release: &GithubRelease) -> Result<(u64, u64), AppError> {
     Ok((manifest_assets[0].id, installer_assets[0].id))
 }
 
+#[cfg(any(feature = "dev-updater", test))]
 fn prepare_private_manifest(
     release: &GithubRelease,
     installer_asset_id: u64,
@@ -351,9 +362,9 @@ pub async fn check_dev_update(app: AppHandle) -> Result<Option<DevUpdateMetadata
     #[cfg(not(feature = "dev-updater"))]
     {
         let _ = app;
-        return Err(AppError::Validation(
+        Err(AppError::Validation(
             "Private Dev updates are not enabled in this build".into(),
-        ));
+        ))
     }
 
     #[cfg(feature = "dev-updater")]
@@ -378,9 +389,9 @@ pub async fn install_dev_update(app: AppHandle, expected_version: String) -> Res
     #[cfg(not(feature = "dev-updater"))]
     {
         let _ = app;
-        return Err(AppError::Validation(
+        Err(AppError::Validation(
             "Private Dev updates are not enabled in this build".into(),
-        ));
+        ))
     }
 
     #[cfg(feature = "dev-updater")]
