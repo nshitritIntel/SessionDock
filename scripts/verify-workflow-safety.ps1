@@ -4,11 +4,8 @@ $workflowDirectory = Join-Path $PSScriptRoot "..\.github\workflows"
 $workflows = Get-ChildItem $workflowDirectory -Filter "*.yml" -File
 $packageJson = Get-Content (Join-Path $PSScriptRoot "..\package.json") -Raw | ConvertFrom-Json
 $packageLockPath = Join-Path $PSScriptRoot "..\package-lock.json"
-Add-Type -AssemblyName System.Web.Extensions
-$jsonSerializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-$jsonSerializer.MaxJsonLength = [int]::MaxValue
-$packageLock = $jsonSerializer.DeserializeObject((Get-Content $packageLockPath -Raw))
-$lockedCliVersion = $packageLock['packages']['node_modules/@tauri-apps/cli']['version']
+$lockedCliVersion = node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).packages['node_modules/@tauri-apps/cli'].version" $packageLockPath
+if ($LASTEXITCODE -ne 0) { throw "Unable to read the locked Tauri CLI version." }
 
 if ($packageJson.devDependencies.'@tauri-apps/cli' -cne '2.13.0' -or
   $lockedCliVersion -cne '2.13.0') {
