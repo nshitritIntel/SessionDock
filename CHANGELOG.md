@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Keep discovered Inventory devices out of Unfiled without removing them from workspace tools or Recent.
+
 - Include NetBox targets in Device Notes, Recent, and workspace connection pickers without a saved profile. Show labeled note priorities in Inventory and announce NetBox in the Dev release notes.
 - Select the Dev badge explicitly for the native Windows executable and running main window.
 

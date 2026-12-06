@@ -28,6 +28,14 @@ const session: Session = {
 };
 
 describe("FolderTree session deletion", () => {
+  it("counts and displays only saved profiles in Unfiled, even at the same address", () => {
+    const inventoryDevice = { ...session, id: "inventory-1", name: "Inventory switch", inventory_source_id: "source-1" };
+    render(<FolderTree folders={[]} sessions={[session, inventoryDevice]} selectedFolderId={null} onSelectFolder={vi.fn()} onSelectSession={vi.fn()} />);
+    expect(screen.getByText(/Unfiled.*\(1\)/)).toBeInTheDocument();
+    expect(screen.getByText(session.name)).toBeInTheDocument();
+    expect(screen.queryByText(inventoryDevice.name)).not.toBeInTheDocument();
+  });
+
   it("exposes a compact delete action for unfiled sessions", () => {
     const onDeleteSession = vi.fn();
     render(

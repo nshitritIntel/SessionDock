@@ -44,6 +44,8 @@ Stable and Dev use separate credential-vault namespaces. Configure disposable De
 
 ## Device actions
 
+Discovered devices do not appear in the sidebar's **Unfiled** section. Use **Import** only when you want a saved session to organize in folders.
+
 Dev loads the first page of each configured source at startup. Inventory searches add further results to a local device catalog. Cached targets are identified by source and NetBox device ID, not by address. They are available to Device Notes and session-based tools without importing them. Diagnostics, transfers, and tunnels still require a live authenticated SSH connection. Devices without a primary IP can have notes but cannot connect.
 
 Inventory shows the priority of open notes: low (gray), normal (blue), high (red), and critical (purple). Recent records opened saved and Inventory sessions, including after a restart. Ordinary session exports omit unimported Inventory targets and their notes. Removing a source removes its cached devices, notes, and history, but not explicitly imported profiles. Add a new source to change NetBox instances.
