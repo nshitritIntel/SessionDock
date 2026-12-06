@@ -7,6 +7,11 @@ interface TerminalKeyEvent {
   metaKey?: boolean;
 }
 
+interface ClaimableTerminalKeyEvent {
+  preventDefault: () => void;
+  stopPropagation: () => void;
+}
+
 export function getTerminalShortcutAction(
   event: TerminalKeyEvent,
   hasSelection: boolean,
@@ -40,6 +45,11 @@ export function getTerminalContextMenuAction(hasSelection: boolean): "copy" | "p
 
 export function isMacPlatform(platform: string): boolean {
   return /mac/i.test(platform);
+}
+
+export function claimTerminalPasteShortcut(event: ClaimableTerminalKeyEvent): void {
+  event.preventDefault();
+  event.stopPropagation();
 }
 
 export async function pasteTerminalClipboard(

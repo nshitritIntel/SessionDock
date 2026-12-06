@@ -14,7 +14,7 @@ import { useTransferEvents } from "../../hooks/useTransferEvents";
 import { useTunnelEvents } from "../../hooks/useTunnelEvents";
 import { useDiagnosticEvents } from "../../hooks/useDiagnosticEvents";
 import { findTerminalHighlights } from "../../utils/terminalHighlight";
-import { getTerminalContextMenuAction, getTerminalShortcutAction, isMacPlatform, pasteTerminalClipboard } from "../../utils/terminalInteraction";
+import { claimTerminalPasteShortcut, getTerminalContextMenuAction, getTerminalShortcutAction, isMacPlatform, pasteTerminalClipboard } from "../../utils/terminalInteraction";
 import { fitTerminalWhenVisible } from "../../utils/terminalLayout";
 import { findTerminalMatch, formatTerminalSearchResults } from "../../utils/terminalSearch";
 import { shouldPromptForPassword, type SshAuthenticationMethod } from "../../utils/sshAuthentication";
@@ -627,6 +627,7 @@ export function TerminalView({
           handleCopy();
           return false;
         case "paste":
+          claimTerminalPasteShortcut(e);
           void handlePaste();
           return false;
         case "disconnect":
