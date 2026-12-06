@@ -242,6 +242,18 @@ describe("JSON Import", () => {
     expect(parseJsonImport("not json")).toBeNull();
     expect(parseJsonImport('{"foo": "bar"}')).toBeNull();
   });
+
+  it("validates all device notes and their references before accepting an import", () => {
+    const data = { application: "SessionDock", version: "1.0", sessions: [{ source_ref: "router" }] };
+    const note = { session_ref: "router", content: "Check link", completed: false, pinned: true, priority: "normal" };
+    const parse = (device_notes: unknown) => parseJsonImport(JSON.stringify({ ...data, device_notes }));
+    expect(parse([note, { ...note, due_date: "2028-02-29" }])).not.toBeNull();
+    for (const invalid of [{}, null, [null], [note, { ...note, session_ref: "missing" }],
+      [{ ...note, content: " " }], [{ ...note, content: "x".repeat(10001) }], [{ ...note, pinned: 1 }],
+      [{ ...note, completed: "false" }], [{ ...note, priority: "urgent" }], [{ ...note, due_date: 1 }],
+      [{ ...note, due_date: "2026-02-29" }]]) expect(parse(invalid)).toBeNull();
+    expect(parseJsonImport(JSON.stringify({ ...data, sessions: [...data.sessions, ...data.sessions], device_notes: [note] }))).toBeNull();
+  });
 });
 
 describe("Native file dialogs", () => {
