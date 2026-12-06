@@ -23,11 +23,12 @@ if ($dev.plugins.updater.endpoints -contains $stable.plugins.updater.endpoints[0
   throw "Dev must not reference the Stable updater endpoint."
 }
 
-if (Compare-Object @($dev.bundle.icon) @($stable.bundle.icon)) {
-  throw "Dev must preserve the existing application icons."
+$expectedDevIcons = @($stable.bundle.icon | ForEach-Object { $_ -replace '^icons/', 'icons/dev/' })
+if (Compare-Object @($dev.bundle.icon) $expectedDevIcons) {
+  throw "Dev must use its edition-specific application icons."
 }
 
-foreach ($icon in $stable.bundle.icon) {
+foreach ($icon in @($stable.bundle.icon) + @($dev.bundle.icon)) {
   $iconPath = Join-Path "src-tauri" $icon
   if (-not (Test-Path $iconPath -PathType Leaf)) {
     throw "Application icon is missing: $iconPath"

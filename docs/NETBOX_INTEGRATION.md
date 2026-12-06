@@ -16,12 +16,14 @@ Enter the raw token value when possible. SessionDock also accepts and strips the
 
 ## Troubleshoot forbidden responses
 
-SessionDock performs a fixed read-only authentication check when NetBox denies the device-list request:
+SessionDock checks the reason returned by the original device-list request. It does not send a second authentication probe or display raw response text:
 
 - If NetBox authenticates the token but denies device access, grant the token's user or group an Object Permission with the **View** action for **DCIM > Device** (`dcim.view_device`). Ensure any permission constraints include the devices SessionDock should browse.
 - If NetBox rejects the token, verify that it is enabled, has not expired, and either has an empty **Allowed IPs** field or permits the client IP address NetBox sees through its proxy configuration.
 
 Do not grant add, change, or delete permissions. A write-disabled token is sufficient for SessionDock.
+
+If the reason is unrecognized, a proxy or gateway may have returned the denial. Ask the administrator whether the device-list GET reached NetBox at the time of the test before replacing credentials. The Windows Dev updater's GitHub proxy does not override Inventory's proxy settings.
 
 ## Security boundary
 

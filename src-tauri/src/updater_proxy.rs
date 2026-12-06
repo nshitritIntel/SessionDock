@@ -14,6 +14,9 @@ fn update_endpoint() -> Option<&'static str> {
 }
 
 pub fn configure() {
+    if cfg!(feature = "dev-edition") {
+        return;
+    }
     #[cfg(target_os = "windows")]
     if let Some(endpoint) = update_endpoint() {
         if std::env::var_os("HTTPS_PROXY").is_none() && std::env::var_os("https_proxy").is_none() {
@@ -24,6 +27,23 @@ pub fn configure() {
             }
         }
     }
+}
+
+#[cfg(all(target_os = "windows", feature = "dev-updater"))]
+pub fn private_update_proxy() -> Option<&'static str> {
+    static PROXY: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    PROXY
+        .get_or_init(|| {
+            if ["HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"]
+                .iter()
+                .any(|name| std::env::var_os(name).is_some())
+            {
+                None
+            } else {
+                windows::resolve(DEV_UPDATE_ENDPOINT)
+            }
+        })
+        .as_deref()
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -158,6 +178,15 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::{select_proxy, update_endpoint};
+
+    #[cfg(feature = "dev-edition")]
+    #[test]
+    fn dev_startup_preserves_process_proxy_settings() {
+        let settings = || ["HTTP_PROXY", "HTTPS_PROXY"].map(std::env::var_os);
+        let before = settings();
+        super::configure();
+        assert_eq!(before, settings());
+    }
 
     #[cfg(feature = "dev-updater")]
     #[test]

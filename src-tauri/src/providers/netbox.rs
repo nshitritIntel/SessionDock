@@ -94,13 +94,6 @@ pub(crate) fn devices_endpoint(
     Ok(endpoint)
 }
 
-pub(crate) fn status_endpoint(base_url: &str) -> Result<Url, AppError> {
-    Url::parse(base_url)
-        .map_err(|_| AppError::Validation("Stored NetBox URL is invalid".into()))?
-        .join("api/status/")
-        .map_err(|_| AppError::Validation("NetBox status endpoint is invalid".into()))
-}
-
 pub(crate) fn parse_devices(
     bytes: &[u8],
     requested_limit: usize,
@@ -179,7 +172,7 @@ fn ip_address(value: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{devices_endpoint, normalize_base_url, parse_devices, status_endpoint};
+    use super::{devices_endpoint, normalize_base_url, parse_devices};
 
     #[test]
     fn validates_https_base_urls_and_builds_encoded_read_only_endpoint() {
@@ -194,12 +187,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(endpoint.path(), "/netbox/api/dcim/devices/");
-        assert_eq!(
-            status_endpoint("https://netbox.example.test/netbox/")
-                .unwrap()
-                .path(),
-            "/netbox/api/status/"
-        );
         assert_eq!(
             endpoint
                 .query_pairs()

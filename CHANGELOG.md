@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Restore the original Dev icons in the application bundle and sidebar without changing Stable branding
+- Keep the Windows Dev updater's proxy scoped to update requests and distinguish recognized NetBox denial reasons from unclassified gateway or API responses
 - Normalize full `Bearer` or `Token` authorization values copied from NetBox while preserving raw token support
 - Distinguish rejected NetBox credentials from missing device-view permission using a redacted read-only authentication check
 - Authenticate NetBox v2 `nbt_` API tokens with the required bearer scheme while preserving legacy token support

@@ -139,6 +139,15 @@ fn build_updater(app: &AppHandle, token: &str) -> Result<tauri_plugin_updater::U
         .map_err(|_| AppError::Generic("The private Dev authorization header is invalid".into()))?
         .header("Accept", "application/octet-stream")
         .map_err(|_| AppError::Generic("The private Dev request headers are invalid".into()))?;
+    #[cfg(target_os = "windows")]
+    let builder = match crate::updater_proxy::private_update_proxy() {
+        Some(proxy) => builder.proxy(
+            proxy
+                .parse()
+                .map_err(|_| AppError::Generic("Invalid private update proxy".into()))?,
+        ),
+        None => builder,
+    };
     builder
         .build()
         .map_err(|_| AppError::Generic("The private Dev updater could not be initialized".into()))
@@ -217,7 +226,16 @@ fn prepare_private_manifest(
 #[cfg(feature = "dev-updater")]
 async fn authenticated_get(token: &str, url: &str, accept: &str) -> Result<Vec<u8>, AppError> {
     let authorization = Zeroizing::new(format!("Bearer {token}"));
-    let response = reqwest::Client::builder()
+    let client = reqwest::Client::builder();
+    #[cfg(target_os = "windows")]
+    let client = match crate::updater_proxy::private_update_proxy() {
+        Some(proxy) => client.proxy(
+            reqwest::Proxy::https(proxy)
+                .map_err(|_| AppError::Generic("Invalid private update proxy".into()))?,
+        ),
+        None => client,
+    };
+    let response = client
         .timeout(UPDATE_TIMEOUT)
         .build()
         .map_err(|_| AppError::Generic("The private Dev update client could not start".into()))?

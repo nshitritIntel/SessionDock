@@ -11,6 +11,7 @@ import { useTunnelStore } from "../stores/tunnelStore";
 import { useDiagnosticStore } from "../stores/diagnosticStore";
 import { createCsvExport, createSafeExport, saveTextFile } from "../utils/importExport";
 import { appDisplayName, isDevEdition } from "../config/edition";
+import devLogo from "../../src-tauri/icons/dev/32x32.png";
 import { ReleaseNotesBell } from "./ReleaseNotesBell";
 import {
   Home,
@@ -142,7 +143,7 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     >
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-4 h-12 border-b border-dock-border flex-shrink-0">
-        <img src="/icon-32.png" alt="" aria-hidden="true" width="20" height="20" className="w-5 h-5" />
+        <img src={isDevEdition ? devLogo : "/icon-32.png"} alt="" aria-hidden="true" width="20" height="20" className="w-5 h-5" />
         <span className="text-[13px] font-semibold text-dock-text tracking-tight">
           {appDisplayName}
         </span>

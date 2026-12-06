@@ -304,10 +304,8 @@ async fn fetch_devices(
         .await
         .map_err(|_| AppError::Generic("NetBox connection failed".into()))?;
     let status = response.status();
-    if status == StatusCode::FORBIDDEN {
-        let authentication_status =
-            check_netbox_authentication(&client, source, token.as_str()).await;
-        return Err(netbox_forbidden_error(authentication_status));
+    if matches!(status, StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED) {
+        return Err(netbox_denial(response).await);
     }
     if !status.is_success() {
         return Err(AppError::Generic(format!(
@@ -336,34 +334,40 @@ async fn fetch_devices(
     netbox::parse_devices(&body, limit)
 }
 
-async fn check_netbox_authentication(
-    client: &reqwest::Client,
-    source: &StoredSource,
-    token: &str,
-) -> Option<StatusCode> {
-    let endpoint = netbox::status_endpoint(&source.base_url).ok()?;
-    let authorization = authorization_header(token).ok()?;
-    client
-        .get(endpoint)
-        .header(AUTHORIZATION, authorization)
-        .header(ACCEPT, "application/json")
-        .send()
-        .await
-        .ok()
-        .map(|response| response.status())
+async fn netbox_denial(response: reqwest::Response) -> AppError {
+    let status = response.status();
+    let mut body = Zeroizing::new(Vec::new());
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        match chunk {
+            Ok(bytes) if body.len().saturating_add(bytes.len()) <= 4096 => {
+                body.extend_from_slice(&bytes)
+            }
+            _ => return netbox_forbidden_error(status, &[]),
+        }
+    }
+    netbox_forbidden_error(status, &body)
 }
 
-fn netbox_forbidden_error(authentication_status: Option<StatusCode>) -> AppError {
-    let message = match authentication_status {
-        Some(status) if status.is_success() => {
-            "NetBox authenticated the token but denied device access; grant dcim.view_device and check its object constraints"
-        }
-        Some(StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED) => {
-            "NetBox rejected the API token; check that it is enabled, unexpired, and permitted from this client IP"
-        }
-        _ => "NetBox denied device access with HTTP 403 Forbidden",
+fn netbox_forbidden_error(status: StatusCode, body: &[u8]) -> AppError {
+    #[derive(Deserialize)]
+    struct Denial<'a> {
+        detail: &'a str,
+    }
+    let detail = serde_json::from_slice::<Denial>(body)
+        .ok()
+        .map(|denial| denial.detail);
+    let message = match detail {
+        Some("Invalid v1 token" | "Invalid v2 token" | "Invalid token") => "NetBox did not recognize the token for this instance",
+        Some("Token disabled") => "NetBox reports that the token is disabled",
+        Some("Token expired") => "NetBox reports that the token has expired",
+        Some("User inactive") => "NetBox reports that the token owner's account is inactive",
+        Some("Authentication credentials were not provided.") => "NetBox did not receive recognized credentials; check authorization header forwarding with the API administrator",
+        Some("You do not have permission to perform this action.") => "NetBox denied device-list permission; check dcim.view_device for the token owner",
+        Some(reason) if reason.starts_with("Source IP ") && reason.ends_with(" is not permitted to authenticate using this token.") => "NetBox reports that this client's source IP is outside the token's allowed range",
+        _ => "Device request denied without a recognized NetBox reason; ask the administrator to check the API gateway and NetBox logs",
     };
-    AppError::Generic(message.into())
+    AppError::Generic(format!("HTTP {status}: {message}"))
 }
 
 fn validate_uuid(value: &str, label: &str) -> Result<(), AppError> {
@@ -525,16 +529,21 @@ mod tests {
 
     #[test]
     fn classifies_forbidden_netbox_responses_without_exposing_response_bodies() {
-        assert!(netbox_forbidden_error(Some(reqwest::StatusCode::OK))
-            .to_string()
-            .contains("dcim.view_device"));
-        assert!(netbox_forbidden_error(Some(reqwest::StatusCode::FORBIDDEN))
-            .to_string()
-            .contains("enabled, unexpired"));
-        assert_eq!(
-            netbox_forbidden_error(None).to_string(),
-            "NetBox denied device access with HTTP 403 Forbidden"
+        let classify =
+            |body: &[u8]| netbox_forbidden_error(reqwest::StatusCode::FORBIDDEN, body).to_string();
+        assert!(classify(br#"{"detail":"Token expired"}"#).contains("expired"));
+        assert!(
+            classify(br#"{"detail":"You do not have permission to perform this action."}"#)
+                .contains("dcim.view_device")
         );
+        for body in [
+            b"<html>test-private-value</html>".as_slice(),
+            br#"{"detail":"test-private-value"}"#,
+        ] {
+            let error = classify(body);
+            assert!(error.contains("gateway"));
+            assert!(!error.contains("test-private-value"));
+        }
     }
 
     #[test]
