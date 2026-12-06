@@ -12,6 +12,8 @@ SessionDock's NetBox integration is a read-only inventory browser. It discovers 
 
 Use the base URL at which NetBox is hosted, including any deployment subpath. SessionDock rejects HTTP URLs, embedded credentials, query strings, and fragments. Redirects are not followed, so configure the final canonical HTTPS URL. The server certificate must validate normally; SessionDock provides no TLS bypass.
 
+Enter the raw token value without an authorization scheme. SessionDock uses NetBox's `Token` scheme for legacy v1 tokens and the `Bearer` scheme for v2 tokens whose value starts with `nbt_`.
+
 ## Security boundary
 
 The React UI holds a newly entered token only while the source form is open and sends it through a narrow Tauri command. Rust validates the token and stores it in the edition-scoped operating-system credential vault. SQLite stores only non-secret source metadata and an opaque vault reference.

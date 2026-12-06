@@ -286,9 +286,7 @@ async fn fetch_devices(
         .map(Zeroizing::new)
         .ok_or_else(|| AppError::CredentialVault("NetBox token is unavailable".into()))?;
     validate_token(token.as_str())?;
-    let mut authorization = HeaderValue::from_str(&format!("Token {}", token.as_str()))
-        .map_err(|_| AppError::Validation("Stored NetBox token is invalid".into()))?;
-    authorization.set_sensitive(true);
+    let authorization = authorization_header(token.as_str())?;
     let client = reqwest::Client::builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
@@ -359,6 +357,18 @@ fn validate_token(value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+fn authorization_header(token: &str) -> Result<HeaderValue, AppError> {
+    let scheme = if token.starts_with("nbt_") {
+        "Bearer"
+    } else {
+        "Token"
+    };
+    let mut authorization = HeaderValue::from_str(&format!("{scheme} {token}"))
+        .map_err(|_| AppError::Validation("Stored NetBox token is invalid".into()))?;
+    authorization.set_sensitive(true);
+    Ok(authorization)
+}
+
 fn validate_query(value: Option<&str>) -> Result<Option<String>, AppError> {
     let value = value.map(str::trim).filter(|value| !value.is_empty());
     if value.is_some_and(|value| {
@@ -378,7 +388,8 @@ mod tests {
     use crate::{credential_vault::CredentialVault, db::Database, error::AppError};
 
     use super::{
-        delete_inventory_source_with_vault, validate_name, validate_query, validate_token,
+        authorization_header, delete_inventory_source_with_vault, validate_name, validate_query,
+        validate_token,
     };
 
     #[derive(Default)]
@@ -418,6 +429,23 @@ mod tests {
             Some("leaf")
         );
         assert!(validate_query(Some(&"q".repeat(201))).is_err());
+    }
+
+    #[test]
+    fn selects_authorization_scheme_for_netbox_token_generation() {
+        let legacy = authorization_header("0123456789012345678901234567890123456789").unwrap();
+        assert_eq!(
+            legacy.to_str().unwrap(),
+            "Token 0123456789012345678901234567890123456789"
+        );
+        assert!(legacy.is_sensitive());
+
+        let version_two = authorization_header("nbt_0123456789.01234567890123456789").unwrap();
+        assert_eq!(
+            version_two.to_str().unwrap(),
+            "Bearer nbt_0123456789.01234567890123456789"
+        );
+        assert!(version_two.is_sensitive());
     }
 
     #[test]
