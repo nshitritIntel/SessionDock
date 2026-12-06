@@ -9,7 +9,10 @@ param(
   [string]$Tag,
 
   [Parameter(Mandatory = $true)]
-  [string]$InstallerName
+  [string]$InstallerName,
+
+  [ValidateNotNullOrEmpty()]
+  [string]$ExpectedSignature
 )
 
 $ErrorActionPreference = "Stop"
@@ -31,7 +34,7 @@ if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
 }
 
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
-if ($manifest.version -ne $version) {
+if ($manifest.version -cne $version) {
   throw "Manifest version $($manifest.version) does not match tag $Tag."
 }
 
@@ -45,8 +48,15 @@ foreach ($platformName in $platformNames) {
   if ([string]::IsNullOrWhiteSpace([string]$platform.signature)) {
     throw "Manifest platform $platformName has no updater signature."
   }
-  $platform.url = $downloadUrl
+  if ($PSBoundParameters.ContainsKey('ExpectedSignature')) {
+    if ([string]$platform.url -cne $downloadUrl) { throw "Manifest platform $platformName has the wrong installer URL." }
+    if (([string]$platform.signature).Trim() -cne $ExpectedSignature) { throw "Manifest platform $platformName has the wrong signature." }
+  } else {
+    $platform.url = $downloadUrl
+  }
 }
+
+if ($PSBoundParameters.ContainsKey('ExpectedSignature')) { return }
 
 $json = $manifest | ConvertTo-Json -Depth 10
 [System.IO.File]::WriteAllText(

@@ -66,14 +66,9 @@ jobs:
               gh release download $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --pattern $name --dir $tempDirectory
               if ($LASTEXITCODE -ne 0) { throw "Unable to download $name for verification." }
             }
-            $manifest = Get-Content (Join-Path $tempDirectory 'latest.json') -Raw | ConvertFrom-Json
-            $platform = $manifest.platforms.'windows-x86_64'
             $installerName = $expectedAssets[0]
             $signature = [IO.File]::ReadAllText((Join-Path $tempDirectory $expectedAssets[1])).Trim()
-            if ([string]$manifest.version -cne $packageVersion) { throw 'Updater manifest version mismatch.' }
-            $expectedUrl = "https://github.com/$env:RELEASE_REPOSITORY/releases/download/$env:RELEASE_TAG/$installerName"
-            if ([string]$platform.url -cne $expectedUrl) { throw 'Updater manifest installer URL mismatch.' }
-            if ([string]$platform.signature.Trim() -cne $signature) { throw 'Updater manifest signature mismatch.' }
+            ./scripts/normalize-updater-manifest.ps1 -ManifestPath (Join-Path $tempDirectory 'latest.json') -Repository $env:RELEASE_REPOSITORY -Tag $env:RELEASE_TAG -InstallerName $installerName -ExpectedSignature $signature
             cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_updater_signature -- (Join-Path $tempDirectory $installerName) (Join-Path $tempDirectory $expectedAssets[1]) $packageVersion
             if ($LASTEXITCODE -ne 0) { throw 'Stable installer signature or signed version verification failed.' }
           }
