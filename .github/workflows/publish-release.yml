@@ -32,6 +32,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Check out publication verifier from workflow revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          path: publication-tools
+          persist-credentials: false
+
       - name: Verify owner publication approval
         shell: pwsh
         env:
@@ -49,6 +56,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Production branch master is unavailable.' }
           git merge-base --is-ancestor HEAD origin/master
           if ($LASTEXITCODE -ne 0) { throw 'The release tag is not contained in production branch master.' }
+          $verifierRevision = git -C publication-tools rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $verifierRevision -cne $env:GITHUB_SHA) { throw 'Publication verifier does not match the workflow dispatch revision.' }
+          git merge-base --is-ancestor $verifierRevision origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'Publication verifier must come from production branch master.' }
+          $tagKey = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater.pubkey
+          $verifierKey = (Get-Content publication-tools/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater.pubkey
+          if (-not $tagKey -or $tagKey -cne $verifierKey) { throw 'Release tag and verifier must use the same Stable updater public key.' }
           $packageVersion = node -p "require('./package.json').version"
           if ($env:RELEASE_TAG -cne "v$packageVersion") { throw 'Release tag does not match package.json.' }
 
@@ -68,8 +82,8 @@ jobs:
             }
             $installerName = $expectedAssets[0]
             $signature = [IO.File]::ReadAllText((Join-Path $tempDirectory $expectedAssets[1])).Trim()
-            ./scripts/normalize-updater-manifest.ps1 -ManifestPath (Join-Path $tempDirectory 'latest.json') -Repository $env:RELEASE_REPOSITORY -Tag $env:RELEASE_TAG -InstallerName $installerName -ExpectedSignature $signature
-            cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_updater_signature -- (Join-Path $tempDirectory $installerName) (Join-Path $tempDirectory $expectedAssets[1]) $packageVersion
+            ./publication-tools/scripts/normalize-updater-manifest.ps1 -ManifestPath (Join-Path $tempDirectory 'latest.json') -Repository $env:RELEASE_REPOSITORY -Tag $env:RELEASE_TAG -InstallerName $installerName -ExpectedSignature $signature
+            cargo run --locked --manifest-path publication-tools/src-tauri/Cargo.toml --example verify_updater_signature -- (Join-Path $tempDirectory $installerName) (Join-Path $tempDirectory $expectedAssets[1]) $packageVersion
             if ($LASTEXITCODE -ne 0) { throw 'Stable installer signature or signed version verification failed.' }
           }
           finally {

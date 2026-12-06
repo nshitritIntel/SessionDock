@@ -8,6 +8,7 @@ These instructions apply to every human or AI-assisted change in this repository
 - Perform normal work on `develop`, `feature/*`, `fix/*`, or `chore/*`, never directly on the authoritative production branch `master`.
 - If the owner approves a future migration to `main`, treat both `master` and `main` as production branches until the migration is verified complete.
 - Never merge into a production branch without explicit approval from the repository owner.
+- For integration PRs into `develop`, passing CI and addressed findings suffice unless GitHub enforces additional protections. Request independent human review once on the final production candidate, not separately for each integration fix.
 - Never create, move, or delete a production release tag without explicit owner authorization.
 - Never publish, edit, replace, retag, or delete a production release without separate explicit owner approval.
 - Approval to merge is not approval to publish. Passing tests, an approved pull request, or a prepared draft is not publication approval.

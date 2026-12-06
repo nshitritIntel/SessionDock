@@ -33,7 +33,7 @@ Repository code cannot activate or verify these settings. The owner must configu
 
 ### Branch Rules For master
 
-- Require a pull request and at least one owner review.
+- Require a pull request and one independent human review of the complete production candidate at its final commit. Owner merge authorization is separate.
 - Require review from Code Owners when configured.
 - Dismiss stale approvals after new commits.
 - Require successful Windows and macOS CI checks.
@@ -42,7 +42,7 @@ Repository code cannot activate or verify these settings. The owner must configu
 - Restrict direct pushes to the owner-controlled merge path.
 - Do not permit administrators or automation to bypass unintentionally.
 
-Apply equivalent review/check rules to `develop`, but do not grant it production release authority. If the owner later approves migration to `main`, configure and verify equivalent or stronger rules before changing the default branch.
+Integration PRs into `develop` may merge after CI passes and material findings are addressed; no separate human approval is required for each fix. Enforced GitHub protections still apply. Request human review on the production PR after fixes are integrated, not on every intermediate PR. If the reviewed production commit changes, review the new candidate before merging. `develop` has no production release authority. If the owner later approves migration to `main`, configure equivalent or stronger production rules first.
 
 ### Tag Rules
 
@@ -67,7 +67,7 @@ Run `scripts/bump-version.ps1` on a development branch and verify `scripts/valid
 
 ## Development Candidate Loop
 
-1. Merge approved work into `develop` through pull requests.
+1. Merge CI-validated work into `develop` through integration pull requests.
 2. Wait for the automatic **SessionDock Dev Build**, or run it manually when an explicit Dev or RC version is required.
 3. Download and install the Actions artifact manually.
 4. Execute `docs/ACCEPTANCE_TESTS.md` using disposable data.
