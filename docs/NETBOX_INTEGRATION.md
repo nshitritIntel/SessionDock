@@ -12,7 +12,7 @@ SessionDock's NetBox integration is a read-only inventory browser. It discovers 
 
 Use the base URL at which NetBox is hosted, including any deployment subpath. SessionDock rejects HTTP URLs, embedded credentials, query strings, and fragments. Redirects are not followed, so configure the final canonical HTTPS URL. The server certificate must validate normally; SessionDock provides no TLS bypass.
 
-Enter the raw token value without an authorization scheme. SessionDock uses NetBox's `Token` scheme for legacy v1 tokens and the `Bearer` scheme for v2 tokens whose value starts with `nbt_`.
+Enter the raw token value when possible. SessionDock also accepts and strips the full `Bearer nbt_<key>.<token>` or `Token <token>` value shown by NetBox after creation. It uses NetBox's `Token` scheme for legacy v1 tokens and the `Bearer` scheme for v2 tokens whose value starts with `nbt_`.
 
 ## Troubleshoot forbidden responses
 

@@ -109,10 +109,10 @@ pub fn configure_inventory_source(
     inventory::provider(netbox::PROVIDER_ID)?;
     let name = validate_name(&request.name)?;
     let base_url = netbox::normalize_base_url(&request.base_url)?;
-    let replacement_token = request.token.map(Zeroizing::new);
-    if let Some(token) = replacement_token.as_deref() {
-        validate_token(token)?;
-    }
+    let replacement_token = request
+        .token
+        .map(|token| normalize_token(&token))
+        .transpose()?;
 
     let now = chrono::Utc::now().to_rfc3339();
     if let Some(id) = request.id {
@@ -286,7 +286,6 @@ async fn fetch_devices(
         .get_secret(&source.vault_reference)?
         .map(Zeroizing::new)
         .ok_or_else(|| AppError::CredentialVault("NetBox token is unavailable".into()))?;
-    validate_token(token.as_str())?;
     let authorization = authorization_header(token.as_str())?;
     let client = reqwest::Client::builder()
         .https_only(true)
@@ -384,22 +383,33 @@ fn validate_name(value: &str) -> Result<String, AppError> {
 }
 
 fn validate_token(value: &str) -> Result<(), AppError> {
-    if value.len() < 20
-        || value.len() > MAX_TOKEN_LENGTH
-        || value.chars().any(|character| character.is_control())
+    if value.len() < 20 || value.len() > MAX_TOKEN_LENGTH || value.chars().any(char::is_whitespace)
     {
         return Err(AppError::Validation("NetBox API token is invalid".into()));
     }
     Ok(())
 }
 
-fn authorization_header(token: &str) -> Result<HeaderValue, AppError> {
+fn normalize_token(value: &str) -> Result<Zeroizing<String>, AppError> {
+    let value = value.trim();
+    let token = value
+        .split_once(char::is_whitespace)
+        .filter(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("Bearer") || scheme.eq_ignore_ascii_case("Token")
+        })
+        .map_or(value, |(_, token)| token.trim());
+    validate_token(token)?;
+    Ok(Zeroizing::new(token.to_string()))
+}
+
+fn authorization_header(value: &str) -> Result<HeaderValue, AppError> {
+    let token = normalize_token(value)?;
     let scheme = if token.starts_with("nbt_") {
         "Bearer"
     } else {
         "Token"
     };
-    let mut authorization = HeaderValue::from_str(&format!("{scheme} {token}"))
+    let mut authorization = HeaderValue::from_str(&format!("{scheme} {}", token.as_str()))
         .map_err(|_| AppError::Validation("Stored NetBox token is invalid".into()))?;
     authorization.set_sensitive(true);
     Ok(authorization)
@@ -425,7 +435,7 @@ mod tests {
 
     use super::{
         authorization_header, delete_inventory_source_with_vault, netbox_forbidden_error,
-        validate_name, validate_query, validate_token,
+        normalize_token, validate_name, validate_query, validate_token,
     };
 
     #[derive(Default)]
@@ -482,6 +492,35 @@ mod tests {
             "Bearer nbt_0123456789.01234567890123456789"
         );
         assert!(version_two.is_sensitive());
+    }
+
+    #[test]
+    fn normalizes_raw_and_prefixed_netbox_tokens() {
+        let version_two = "nbt_0123456789.01234567890123456789";
+        assert_eq!(normalize_token(version_two).unwrap().as_str(), version_two);
+        assert_eq!(
+            normalize_token(&format!("  Bearer {version_two}  "))
+                .unwrap()
+                .as_str(),
+            version_two
+        );
+        assert_eq!(
+            authorization_header(&format!("Bearer {version_two}"))
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            format!("Bearer {version_two}")
+        );
+
+        let legacy = "0123456789012345678901234567890123456789";
+        assert_eq!(
+            authorization_header(&format!("Token {legacy}"))
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            format!("Token {legacy}")
+        );
+        assert!(normalize_token(&format!("Bearer {version_two} extra")).is_err());
     }
 
     #[test]
