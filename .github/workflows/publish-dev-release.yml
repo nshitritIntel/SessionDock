@@ -92,6 +92,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features dev-updater
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features dev-updater --example verify_updater_signature
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features dev-updater -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -164,6 +166,7 @@ jobs:
         env:
           DEV_VERSION: ${{ inputs.version }}
           DISTRIBUTION_REPOSITORY: nshitritIntel/SessionDock-Dev-Releases
+          SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_DEV_SIGNING_PUBLIC_KEY }}
         run: |
           $bundleDirectory = 'src-tauri/target/release/bundle/nsis'
           $installers = @(Get-ChildItem $bundleDirectory -Filter '*-setup.exe' -File)
@@ -183,6 +186,8 @@ jobs:
 
           $signature = [IO.File]::ReadAllText($signaturePath).Trim()
           if ([string]::IsNullOrWhiteSpace($signature)) { throw 'The updater signature is empty.' }
+          cargo run --quiet --locked --manifest-path src-tauri/Cargo.toml --features dev-updater --example verify_updater_signature -- $installer.FullName $signaturePath $env:DEV_VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'The updater signature or signed Dev version is invalid.' }
           if ($installer.VersionInfo.ProductName -cne 'SessionDock Dev') { throw 'Windows installer product identity mismatch.' }
           if ($installer.VersionInfo.ProductVersion -cne $env:DEV_VERSION) { throw 'Windows installer version mismatch.' }
 

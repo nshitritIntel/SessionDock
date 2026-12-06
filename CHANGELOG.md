@@ -24,11 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Preserve published Windows installers and signatures in the committed `release/` archive through reviewed pull requests
 - Resolve private Dev releases and assets through GitHub's authenticated API because private browser download URLs reject bearer tokens
 - Describe a saved private Dev token without claiming repository connectivity before a successful update check
+- Pin Tauri CLI 2.13.0 so updater signatures bind each package to its exact Dev version
 
 ### Fixed
 
 - Resolve Windows PAC/WPAD proxy settings for updater-enabled Dev builds before contacting the private GitHub release API
 - Validate monitor worker startup and update shutdown against the current edition's isolated application data directory
+- Report private updater signature, download, and installation failures as distinct redacted stages
 
 ### Security
 
@@ -37,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Enforce immutable action pins, read-only Dev permissions, manual production triggers, and the single authorized publication path in CI
 - Keep Dev update credentials out of frontend state, logs, SQLite, URLs, and binaries; reject missing authorization, Stable/RC versions, replay, downgrade, and mismatched install requests
 - Bound and validate private release metadata, require one manifest and Windows installer asset, and rewrite only the in-memory installer URL to the authenticated asset API
+- Reject publication when the signed updater artifact's trusted comment does not contain the exact manifest version
 
 ## [2.1.2] - 2026-12-01
 

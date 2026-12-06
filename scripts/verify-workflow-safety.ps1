@@ -2,6 +2,18 @@ $ErrorActionPreference = "Stop"
 
 $workflowDirectory = Join-Path $PSScriptRoot "..\.github\workflows"
 $workflows = Get-ChildItem $workflowDirectory -Filter "*.yml" -File
+$packageJson = Get-Content (Join-Path $PSScriptRoot "..\package.json") -Raw | ConvertFrom-Json
+$packageLockPath = Join-Path $PSScriptRoot "..\package-lock.json"
+Add-Type -AssemblyName System.Web.Extensions
+$jsonSerializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+$jsonSerializer.MaxJsonLength = [int]::MaxValue
+$packageLock = $jsonSerializer.DeserializeObject((Get-Content $packageLockPath -Raw))
+$lockedCliVersion = $packageLock['packages']['node_modules/@tauri-apps/cli']['version']
+
+if ($packageJson.devDependencies.'@tauri-apps/cli' -cne '2.13.0' -or
+  $lockedCliVersion -cne '2.13.0') {
+  throw "The Tauri CLI must remain pinned to the version-bound updater signer."
+}
 
 if ($workflows.Count -eq 0) {
   throw "No GitHub Actions workflows were found."
@@ -51,6 +63,8 @@ foreach ($required in @(
   'gh\s+release\s+delete[^\r\n]*--yes',
   'gh\s+release\s+view[^\r\n]*--json\s+databaseId',
   '\$publishedInstallerName\s*=\s*\$installer\.Name\s+-replace',
+  'SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY:\s*\$\{\{\s*vars\.TAURI_DEV_SIGNING_PUBLIC_KEY\s*\}\}',
+  'cargo\s+run[^\r\n]*--locked[^\r\n]*--example\s+verify_updater_signature[^\r\n]*\$env:DEV_VERSION',
   'gh\s+api[^\r\n]*--method PATCH[^\r\n]*releases/\$releaseId',
   'draft=false'
 )) {

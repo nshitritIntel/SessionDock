@@ -45,6 +45,10 @@ tauri-plugin-fs = "2"
 tauri-plugin-clipboard-manager = "2"
 zeroize = "1"
 
+[dev-dependencies]
+base64 = "0.23"
+minisign-verify = "0.3"
+
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 notify-rust = "4.11"

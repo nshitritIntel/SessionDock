@@ -40,6 +40,7 @@ Simultaneous installation, execution, repair, update, and uninstall remain manua
 - External workflow actions are pinned to exact commit SHAs.
 - Private Dev publication is manual, owner-confirmed, Environment-approved, restricted to `develop`, and writes only to the dedicated private distribution repository.
 - Dev update requests use a backend-only read token from the isolated OS vault and a dedicated public key; strict comparison rejects Stable, RC, replay, downgrade, and cross-channel versions.
+- Private Dev publication requires the updater signature's authenticated trusted comment to bind the exact manifest version.
 
 ## Corrected Issues
 
@@ -54,7 +55,7 @@ Simultaneous installation, execution, repair, update, and uninstall remain manua
 ## Remaining Risks And Blockers
 
 - Public Actions artifacts remain non-confidential manual fallbacks; only updater-enabled builds may use the private channel.
-- Private repository, Environment controls, separate Dev signing credentials, and publication credential are configured, but a signed private release has not yet been published or installed end to end.
+- Private repository, Environment controls, separate Dev signing credentials, and publication credential are configured. Private discovery succeeds, but a version-bound signed private release has not yet been installed end to end.
 - Apple signing/notarization credentials and physical Apple Silicon acceptance testing are unavailable.
 - The Dev distribution Environment is configured; production branch/tag/Environment denial behavior still requires separate testing.
 - Stable v2.1.2 predates the new schema-ceiling protection; it becomes production-effective only in a future explicitly approved Stable release.

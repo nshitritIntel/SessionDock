@@ -325,6 +325,27 @@ async fn checked_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::
     })
 }
 
+#[cfg(feature = "dev-updater")]
+fn map_install_error(error: tauri_plugin_updater::Error) -> AppError {
+    use tauri_plugin_updater::Error as UpdaterError;
+
+    let message = match error {
+        UpdaterError::MissingSignedVersion | UpdaterError::SignedVersionMismatch { .. } => {
+            "The private Dev update signature is not bound to the announced version"
+        }
+        UpdaterError::Minisign(_)
+        | UpdaterError::Base64(_)
+        | UpdaterError::SignatureUtf8(_) => {
+            "The private Dev update signature verification failed"
+        }
+        UpdaterError::Reqwest(_) | UpdaterError::Network(_) => {
+            "The private Dev update download failed. Verify network connectivity and repository access"
+        }
+        _ => "The private Dev update installation could not start",
+    };
+    AppError::Generic(message.into())
+}
+
 #[tauri::command]
 pub async fn check_dev_update(app: AppHandle) -> Result<Option<DevUpdateMetadata>, AppError> {
     #[cfg(not(feature = "dev-updater"))]
@@ -374,13 +395,9 @@ pub async fn install_dev_update(app: AppHandle, expected_version: String) -> Res
         }
 
         crate::stop_monitor_worker_for_update(app.clone()).await?;
-        let install_result = update.download_and_install(|_, _| {}, || {}).await;
-        if install_result.is_err() {
+        if let Err(error) = update.download_and_install(|_, _| {}, || {}).await {
             let _ = crate::restart_monitor_worker_after_update_failure(app);
-            return Err(AppError::Generic(
-                "The private Dev update failed signature verification, download, or installation"
-                    .into(),
-            ));
+            return Err(map_install_error(error));
         }
         Ok(())
     }
@@ -388,6 +405,8 @@ pub async fn install_dev_update(app: AppHandle, expected_version: String) -> Res
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "dev-updater")]
+    use super::map_install_error;
     use super::{
         is_newer_dev_version, parse_dev_version, prepare_private_manifest, release_asset_ids,
         validate_token, GithubRelease, GithubReleaseAsset,
@@ -417,6 +436,22 @@ mod tests {
         assert_eq!(parse_dev_version("2.1.3"), None);
         assert_eq!(parse_dev_version("2.1.3-rc.7"), None);
         assert_eq!(parse_dev_version("2.1.3-dev.7.extra"), None);
+    }
+
+    #[cfg(feature = "dev-updater")]
+    #[test]
+    fn maps_install_errors_without_exposing_internal_details() {
+        assert_eq!(
+            map_install_error(tauri_plugin_updater::Error::MissingSignedVersion).to_string(),
+            "The private Dev update signature is not bound to the announced version"
+        );
+        assert_eq!(
+            map_install_error(tauri_plugin_updater::Error::Network(
+                "sensitive upstream response".into()
+            ))
+            .to_string(),
+            "The private Dev update download failed. Verify network connectivity and repository access"
+        );
     }
 
     #[test]

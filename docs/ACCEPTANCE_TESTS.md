@@ -14,7 +14,7 @@ Status values are `PASS`, `FAIL`, `BLOCKED`, or `NOT TESTED`.
 | Database pre-migration backup      | PASS       | Rust tests verify a v2 backup preserves data before migration.                                                                                      |
 | Newer-schema rejection             | PASS       | Rust test verifies schema 999 is rejected without modifying sentinel data.                                                                          |
 | Terminal log namespace             | PASS       | Focused test passes in Stable and Dev feature modes.                                                                                                |
-| Workflow safety                    | PASS       | `scripts/verify-workflow-safety.ps1` verifies pinned actions, read-only Dev permissions, manual production triggers, and one publication path.      |
+| Workflow safety                    | PASS       | `scripts/verify-workflow-safety.ps1` verifies pinned actions, read-only Dev permissions, manual production triggers, one publication path, and version-bound Dev signing. |
 | Private Dev updater unit gates     | PASS       | Rust and React tests cover strict Dev versions, token validation, disabled state, credential clearing, checked-version install, and session warning. |
 | Private distribution configuration | PASS      | Dedicated private repository, protected Environment, separate signing credentials, public variables, and scoped publication token are configured. |
 | Windows Dev package generation     | PASS       | Clean-target NSIS build produced `SessionDock Dev` version `2.1.3-dev.999`; product metadata and SHA-256 were verified.                             |
@@ -67,7 +67,8 @@ These statuses describe executed acceptance evidence as of 2026-12-03. Automated
 | Corrupted Dev packages are rejected                    | BLOCKED    | Signed native install path is configured; requires a published package and corrupted fixture.                  |
 | Failed builds never become valid updates               | PASS       | Publication remains draft until tests, package checks, checksum, signature, manifest, and redownload verification pass. |
 | Authenticated private update discovery                 | PASS       | Packaged `dev.12` retained the saved token and discovered signed private update `dev.13` through the authenticated API and Windows PAC/WPAD path. |
-| Signed Dev update installation                         | FAIL       | `dev.12` offered `dev.13`, but pre-install worker shutdown rejected the isolated Dev app-data directory before download. |
+| Published signature version binding                    | PASS       | With an ephemeral key, the publication verifier accepted the signed bytes and exact version, then rejected tampered bytes and a mismatched version. |
+| Signed Dev update installation                         | FAIL       | Installed `dev.14` discovered `dev.15`, but Tauri rejected its legacy signature because it did not bind the announced version. A newly published version-bound target is required. |
 | Dev updates preserve Dev data                          | NOT TESTED | Requires installation of two packaged Dev versions.                                                             |
 | Update failure leaves Dev usable                       | NOT TESTED | Backend restarts monitoring after install failure; packaged failure injection is required.                      |
 | Active operations are not interrupted without approval | PASS       | React test verifies active-session closure is disclosed before the checked version is submitted for install.    |

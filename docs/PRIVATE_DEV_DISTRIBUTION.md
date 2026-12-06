@@ -4,7 +4,7 @@
 
 Private development distribution is **ACTIVATED; END-TO-END UPDATE TEST IN PROGRESS**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
 
-Signed private releases through `2.1.3-dev.13` were published and independently verified. `dev.8`, `dev.10`, and the PAC/WPAD bridge `dev.12` were installed successfully on Windows. `dev.12` retained the saved token and discovered signed `dev.13` through the authenticated private API, confirming the API-asset and proxy repairs. Installing `dev.13` then exposed that monitor worker path validation still hard-coded Stable's `com.sessiondock.app` directory and rejected Dev's isolated `com.sessiondock.app.dev` directory before download. The edition-aware worker path repair is implemented and awaiting a new manual bridge followed by another two-version installation test. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed or reuse the Stable updater key as a workaround.
+Signed private releases through `2.1.3-dev.15` were published. `dev.8`, `dev.10`, `dev.12`, and the edition-aware worker bridge `dev.14` were installed successfully on Windows. `dev.14` retained the saved token and discovered `dev.15` through the authenticated private API, but Tauri rejected installation before NSIS launch because the CLI 2.11.4 signature did not bind the announced app version. Tauri CLI 2.13.0 is now pinned, and publication cryptographically verifies the installer plus exact signed Dev version with the same Minisign library as the updater. An ephemeral-key test accepted the valid pair and rejected tampered bytes and a mismatched version. A newly published target is still required for end-to-end acceptance. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed, reuse the Stable updater key, or disable signed-version validation as a workaround.
 
 ## Recommended Design
 
@@ -55,13 +55,13 @@ Implemented on `develop`:
 2. Narrow Rust commands store/remove the read credential in `sessiondock-dev`, perform authenticated checks, and use Tauri's signed native download/install path.
 3. Authorization headers remain in Rust, secret-bearing buffers are zeroized, and network/authentication errors are redacted.
 4. The dedicated Dev public key is injected at compile time; the endpoint, repository, key, and feature never inherit Stable trust.
-5. The manual Windows workflow validates code, identity, checksums, signature, manifest, and monotonic version ordering before publication.
+5. The manual Windows workflow validates code, identity, checksums, cryptographic signature, exact signed version, manifest, and monotonic version ordering before publication.
 6. The Dev-only Settings UI requires an explicit check and install/restart confirmation, including an active-session warning.
 
 Still required before declaring the private updater operational:
 
-1. Publish and manually install one updater-enabled bridge package containing authenticated API-asset, Windows PAC/WPAD, and edition-aware monitor worker path resolution.
-2. Publish a newer signed package and update to it through the installed bridge package.
+1. Publish a package with an exact version-bound updater signature.
+2. Update to it through the installed `dev.14` bridge package and verify restart plus installed version.
 3. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
 4. Add macOS only after its signing, notarization, and physical-device gates are available.
 
