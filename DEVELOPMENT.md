@@ -65,7 +65,7 @@ Native Stable development uses the production identity. Do not run it against re
 1. Start from current `develop` and create `fix/<topic>` or `feature/<topic>`.
 2. Implement and test the smallest focused change without using production data or credentials.
 3. Run the local checks above and document every blocked/manual acceptance item.
-4. Merge through a reviewed pull request into `develop`.
+4. Merge through a pull request into `develop` after CI passes and material findings are addressed. Reserve the required independent human review for the complete candidate going to `master`.
 5. Use the automatic Windows Dev build or manually select a platform/version.
 6. Install SessionDock Dev and execute the applicable acceptance checklist with disposable data.
 7. Repeat on a new Dev version. Do not merge to `master`, tag, prepare, or publish production without separate owner approvals.

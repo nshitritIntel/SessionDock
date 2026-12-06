@@ -40,6 +40,20 @@ try {
     }
   }
 
+  $verification = @{ ManifestPath = $manifestPath; Repository = 'nshitritIntel/SessionDock'; Tag = 'v2.0.3'; InstallerName = 'SessionDock_2.0.3_x64-setup.exe'; ExpectedSignature = 'signed-value' }
+  & $normalizer @verification
+  foreach ($field in @('url', 'signature')) {
+    $nsis = $normalized.platforms.'windows-x86_64-nsis'
+    $original = $nsis.$field
+    $nsis.$field = 'incorrect'
+    $normalized | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+    $before = (Get-FileHash $manifestPath).Hash
+    $rejected = $false
+    try { & $normalizer @verification } catch { $rejected = $_.Exception.Message -match 'windows-x86_64-nsis has the wrong' }
+    if (-not $rejected -or (Get-FileHash $manifestPath).Hash -ne $before) { throw "Verification must reject a wrong NSIS $field without rewriting the manifest." }
+    $nsis.$field = $original
+  }
+
   $normalized.platforms.'windows-x86_64'.signature = ''
   $normalized | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding utf8
   $rejectedUnsignedManifest = $false
