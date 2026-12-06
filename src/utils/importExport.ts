@@ -361,13 +361,14 @@ export function parseJsonImport(json: string): SafeExportData | null {
           refs.add(ref);
         }
         for (const note of data.device_notes) {
-          if (!note || !refs.has(note.session_ref) || typeof note.content !== "string" ||
-              !note.content.trim() || Array.from(note.content.trim()).length > 10000 ||
+            if (!note || !refs.has(note.session_ref) || typeof note.content !== "string") return null;
+            const content = trimNoteField(note.content);
+            if (!content || Array.from(content).length > 10000 ||
               typeof note.completed !== "boolean" || typeof note.pinned !== "boolean" ||
               !["low", "normal", "high", "critical"].includes(note.priority)) return null;
           if (note.due_date != null) {
             if (typeof note.due_date !== "string") return null;
-            const date = note.due_date.trim();
+            const date = trimNoteField(note.due_date);
             if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
                 new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)) return null;
           }
@@ -379,6 +380,10 @@ export function parseJsonImport(json: string): SafeExportData | null {
   } catch {
     return null;
   }
+}
+
+function trimNoteField(value: string): string {
+  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
 }
 
 /**
