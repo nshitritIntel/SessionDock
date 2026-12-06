@@ -91,7 +91,7 @@ export function FolderTree({
   onScpSession,
 }: FolderTreeProps) {
   const tree = buildTree(folders, sessions);
-  const unfiledSessions = sessions.filter((session) => !session.folder_id);
+  const unfiledSessions = sessions.filter((session) => !session.folder_id && !session.inventory_source_id);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [rootDragOver, setRootDragOver] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ folder: Folder; x: number; y: number } | null>(null);

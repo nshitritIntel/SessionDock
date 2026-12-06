@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "../config/edition";
 
 export type ThemeMode = "dark" | "light" | "system";
 export type AccentColor = "Blue" | "Cyan" | "Green" | "Purple" | "Orange";
@@ -33,7 +34,7 @@ export const useThemeStore = create<ThemeState>()(
         applyTheme(useThemeStore.getState().mode, accent);
       },
     }),
-    { name: "sessiondock-theme" }
+    { name: storageKey("sessiondock-theme") }
   )
 );
 

@@ -1,29 +1,67 @@
-name: Release
+name: Prepare Production Release Draft
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable tag to prepare, for example v2.2.0
+        required: true
+        type: string
+      confirmation:
+        description: Type PREPARE followed by the tag, for example PREPARE v2.2.0
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: prepare-production-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
-  security-audit:
+  authorize:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Verify owner request
+        env:
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        shell: bash
+        run: |
+          test "$ACTOR" = "$OWNER" || { echo "Only the repository owner may prepare a production release." >&2; exit 1; }
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "A stable vMAJOR.MINOR.PATCH tag is required." >&2; exit 1; }
+          test "$CONFIRMATION" = "PREPARE $RELEASE_TAG" || { echo "Production preparation confirmation did not match." >&2; exit 1; }
+
+  security-audit:
+    needs: authorize
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Audit npm dependencies
+        run: npm run audit:security
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Cache cargo-audit
         id: cargo-audit-cache
-        uses: actions/cache@v4
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-0.22.2
@@ -36,35 +74,47 @@ jobs:
         run: cargo audit
         working-directory: src-tauri
 
-  create-draft:
+  prepare-windows:
     needs: security-audit
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Create draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || \
-            gh release create "${{ github.ref_name }}" --draft --verify-tag --title "SessionDock ${{ github.ref_name }}" --notes-file CHANGELOG.md
-
-  build-windows:
-    needs: create-draft
+    environment: production-build
+    permissions:
+      contents: write
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify production tag and branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          git fetch origin master --no-tags
+          if ($LASTEXITCODE -ne 0) { throw 'Production branch master is unavailable.' }
+          git merge-base --is-ancestor HEAD origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'The release tag is not contained in production branch master.' }
+          $packageVersion = node -p "require('./package.json').version"
+          if ($env:RELEASE_TAG -cne "v$packageVersion") { throw 'Release tag does not match package.json.' }
+          $existingTags = @(gh api --paginate "repos/$env:RELEASE_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot verify absence of a release; refusing to prepare.' }
+          if ($existingTags -ccontains $env:RELEASE_TAG) { throw 'A release already exists for this tag; refusing to replace or modify it.' }
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 20
           cache: npm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           key: x86_64-pc-windows-msvc
@@ -113,60 +163,39 @@ jobs:
           test -n "$UPDATER_SIGNING_KEY" || { echo "TAURI_SIGNING_PRIVATE_KEY is required" >&2; exit 1; }
           test -n "$UPDATER_SIGNING_PASSWORD" || { echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD is required" >&2; exit 1; }
 
-      - name: Build and upload signed artifacts
-        uses: tauri-apps/tauri-action@v1
+      - name: Build signed draft artifacts
+        uses: tauri-apps/tauri-action@944946e3e4cac6603d1fe8f514171e9ecd3c78aa # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "SessionDock ${{ github.ref_name }}"
+          tagName: ${{ inputs.tag }}
+          releaseName: SessionDock ${{ inputs.tag }}
           releaseDraft: true
           prerelease: false
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: "--bundles nsis"
+          args: --bundles nsis
 
-      - name: Normalize updater download URL
+      - name: Normalize draft updater URL
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           $tempDirectory = Join-Path $env:RUNNER_TEMP 'sessiondock-updater-manifest'
-          Remove-Item $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Path $tempDirectory | Out-Null
+          New-Item -ItemType Directory -Path $tempDirectory -Force | Out-Null
           try {
-            gh release download $env:RELEASE_TAG --pattern latest.json --dir $tempDirectory
+            gh release download $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --pattern latest.json --dir $tempDirectory
             if ($LASTEXITCODE -ne 0) { throw 'Unable to download latest.json.' }
-
-            $installerNames = @(
-              gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name | select(endswith("_x64-setup.exe"))'
-            )
-            if ($LASTEXITCODE -ne 0 -or $installerNames.Count -ne 1) {
-              throw "Expected exactly one Windows installer asset, found $($installerNames.Count)."
-            }
-
-            ./scripts/normalize-updater-manifest.ps1 `
-              -ManifestPath (Join-Path $tempDirectory 'latest.json') `
-              -Repository $env:RELEASE_REPOSITORY `
-              -Tag $env:RELEASE_TAG `
-              -InstallerName $installerNames[0]
-
-            gh release upload $env:RELEASE_TAG (Join-Path $tempDirectory 'latest.json') --clobber
+            $installerNames = @(gh release view $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --json assets --jq '.assets[].name | select(endswith("_x64-setup.exe"))')
+            if ($LASTEXITCODE -ne 0 -or $installerNames.Count -ne 1) { throw "Expected exactly one Windows installer asset, found $($installerNames.Count)." }
+            ./scripts/normalize-updater-manifest.ps1 -ManifestPath (Join-Path $tempDirectory 'latest.json') -Repository $env:RELEASE_REPOSITORY -Tag $env:RELEASE_TAG -InstallerName $installerNames[0]
+            gh release upload $env:RELEASE_TAG (Join-Path $tempDirectory 'latest.json') --repo $env:RELEASE_REPOSITORY --clobber
             if ($LASTEXITCODE -ne 0) { throw 'Unable to upload normalized latest.json.' }
           }
           finally {
             Remove-Item $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
           }
-
-  publish:
-    needs: build-windows
-    runs-on: ubuntu-latest
-    steps:
-      - name: Publish fully assembled release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "${{ github.ref_name }}" --repo "${{ github.repository }}" --draft=false

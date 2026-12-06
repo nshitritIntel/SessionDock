@@ -7,35 +7,60 @@ on:
         description: Published SessionDock release tag to receive macOS artifacts
         required: true
         type: string
+      confirmation:
+        description: Type ADD MACOS followed by the tag, for example ADD MACOS v2.2.0
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-macos-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
-  build-macos:
-    runs-on: macos-14
+  authorize:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Verify owner request
+        env:
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        shell: bash
+        run: |
+          test "$ACTOR" = "$OWNER" || { echo "Only the repository owner may add production release artifacts." >&2; exit 1; }
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "A stable vMAJOR.MINOR.PATCH tag is required." >&2; exit 1; }
+          test "$CONFIRMATION" = "ADD MACOS $RELEASE_TAG" || { echo "macOS artifact confirmation did not match." >&2; exit 1; }
+
+  build-macos:
+    needs: authorize
+    environment: production-build
+    permissions:
+      contents: write
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 20
           cache: npm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           key: universal-apple-darwin
@@ -50,12 +75,21 @@ jobs:
           RELEASE_REPOSITORY: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
+          git fetch origin master --no-tags
+          git merge-base --is-ancestor HEAD origin/master || {
+            echo "The release tag is not contained in production branch master" >&2
+            exit 1
+          }
           test "$RELEASE_TAG" = "v$(node -p "require('./package.json').version")" || {
             echo "Release tag does not match package.json version" >&2
             exit 1
           }
           test "$(gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --json isDraft --jq '.isDraft')" = "false" || {
             echo "The Windows release must be published before adding macOS artifacts" >&2
+            exit 1
+          }
+          test -z "$(gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name | select(test("(?i)(\\.dmg$|\\.app\\.tar\\.gz$)"))')" || {
+            echo "macOS artifacts already exist; refusing to replace them" >&2
             exit 1
           }
 
@@ -80,10 +114,8 @@ jobs:
           test -n "$APPLE_PASSWORD_VALUE" || { echo "APPLE_PASSWORD is required" >&2; exit 1; }
           test -n "$APPLE_TEAM_ID_VALUE" || { echo "APPLE_TEAM_ID is required" >&2; exit 1; }
 
-      - name: Build and upload signed universal macOS artifacts
-        uses: tauri-apps/tauri-action@v1
+      - name: Build signed universal macOS artifacts
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -92,11 +124,20 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        with:
-          tagName: ${{ inputs.tag }}
-          releaseName: SessionDock ${{ inputs.tag }}
-          releaseDraft: false
-          prerelease: false
-          uploadUpdaterJson: false
-          retryAttempts: 2
-          args: --target universal-apple-darwin --bundles app,dmg
+        run: npm run tauri -- build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Upload macOS artifacts to published release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          bundle_root='src-tauri/target/universal-apple-darwin/release/bundle'
+          mapfile -t dmg_assets < <(find "$bundle_root" -type f -name '*.dmg')
+          mapfile -t updater_assets < <(find "$bundle_root" -type f -name '*.app.tar.gz')
+          mapfile -t signature_assets < <(find "$bundle_root" -type f -name '*.app.tar.gz.sig')
+          test "${#dmg_assets[@]}" -eq 1 || { echo 'Expected exactly one DMG artifact.' >&2; exit 1; }
+          test "${#updater_assets[@]}" -eq 1 || { echo 'Expected exactly one macOS updater artifact.' >&2; exit 1; }
+          test "${#signature_assets[@]}" -eq 1 || { echo 'Expected exactly one macOS updater signature.' >&2; exit 1; }
+          gh release upload "$RELEASE_TAG" "${dmg_assets[0]}" "${updater_assets[0]}" "${signature_assets[0]}" --repo "$RELEASE_REPOSITORY"

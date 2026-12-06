@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "../config/edition";
 
 interface FileBrowserState {
   lastLocalDirectory?: string;
@@ -19,7 +20,7 @@ export const useFileBrowserStore = create<FileBrowserState>()(
       setLastLocalDirectory: (path) => set({ lastLocalDirectory: validPersistedPath(path) }),
     }),
     {
-      name: "sessiondock-file-browser",
+      name: storageKey("sessiondock-file-browser"),
       partialize: (state) => ({ lastLocalDirectory: state.lastLocalDirectory }),
       merge: (persistedState, currentState) => ({
         ...currentState,

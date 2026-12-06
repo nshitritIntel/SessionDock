@@ -194,6 +194,31 @@ describe("JSON Export", () => {
     const exported = createSafeExport([sessionWithCred], [], tags);
     expect(JSON.stringify(exported)).not.toContain("cred-123");
   });
+
+  it("exports device notes through non-secret session references", () => {
+    const exported = createSafeExport([mockSession], [], new Map(), [{
+      id: "note-1",
+      sessionId: mockSession.id,
+      content: "Replace the failed fan",
+      completed: false,
+      pinned: true,
+      priority: "high",
+      dueDate: "2026-07-12",
+      createdAt: "2026-07-01T00:00:00Z",
+      updatedAt: "2026-07-01T00:00:00Z",
+    }]);
+
+    expect(exported.sessions[0].source_ref).toBe(mockSession.id);
+    expect(exported.device_notes).toEqual([{
+      session_ref: mockSession.id,
+      content: "Replace the failed fan",
+      completed: false,
+      pinned: true,
+      priority: "high",
+      due_date: "2026-07-12",
+    }]);
+    expect(JSON.stringify(exported)).not.toContain("credential_profile_id");
+  });
 });
 
 describe("JSON Import", () => {
@@ -210,11 +235,28 @@ describe("JSON Import", () => {
     const result = parseJsonImport(JSON.stringify(data));
     expect(result).not.toBeNull();
     expect(result?.application).toBe("SessionDock");
+    expect(result?.device_notes).toBeUndefined();
   });
 
   it("rejects invalid JSON", () => {
     expect(parseJsonImport("not json")).toBeNull();
     expect(parseJsonImport('{"foo": "bar"}')).toBeNull();
+  });
+
+  it("validates all device notes and their references before accepting an import", () => {
+    const data = { application: "SessionDock", version: "1.0", sessions: [{ source_ref: "router" }] };
+    const note = { session_ref: "router", content: "Check link", completed: false, pinned: true, priority: "normal" };
+    const parse = (device_notes: unknown) => parseJsonImport(JSON.stringify({ ...data, device_notes }));
+    expect(parse([note, { ...note, due_date: "2028-02-29" }])).not.toBeNull();
+    expect(parse([{ ...note, content: "\uFEFF", due_date: "\u00852028-02-29\u0085" }])).not.toBeNull();
+    expect(parse([{ ...note, content: "\uD83D\uDCDD".repeat(10000) }])).not.toBeNull();
+    for (const invalid of [{}, null, [null], [note, { ...note, session_ref: "missing" }],
+      [{ ...note, content: " " }], [{ ...note, content: "x".repeat(10001) }], [{ ...note, pinned: 1 }],
+      [{ ...note, completed: "false" }], [{ ...note, priority: "urgent" }], [{ ...note, due_date: 1 }],
+      [{ ...note, content: "\u0085" }], [{ ...note, content: "\uFEFF" + "x".repeat(10000) }],
+      [{ ...note, content: "\uD800" }], [{ ...note, content: "\uDC00" }],
+      [{ ...note, due_date: "\uFEFF2028-02-29" }], [{ ...note, due_date: "2026-02-29" }]]) expect(parse(invalid)).toBeNull();
+    expect(parseJsonImport(JSON.stringify({ ...data, sessions: [...data.sessions, ...data.sessions], device_notes: [note] }))).toBeNull();
   });
 });
 

@@ -24,6 +24,10 @@ export async function getSession(id: string): Promise<Session> {
   return nativeInvoke("get_session", { id });
 }
 
+export async function recordSessionOpen(id: string): Promise<string> {
+  return nativeInvoke("record_session_open", { id });
+}
+
 export async function updateSession(request: Partial<Session> & { id: string; clear_folder?: boolean }): Promise<Session> {
   return nativeInvoke("update_session", { request });
 }
@@ -34,6 +38,136 @@ export async function deleteSession(id: string): Promise<void> {
 
 export async function searchSessions(query: string): Promise<SearchResult[]> {
   return nativeInvoke("search_sessions", { query });
+}
+
+// --- Device notes ---
+
+export type DeviceNotePriority = "low" | "normal" | "high" | "critical";
+
+export interface DeviceNote {
+  id: string;
+  sessionId: string;
+  content: string;
+  completed: boolean;
+  pinned: boolean;
+  priority: DeviceNotePriority;
+  dueDate?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function createDeviceNote(request: {
+  sessionId: string;
+  content: string;
+  priority?: DeviceNotePriority;
+  dueDate?: string;
+}): Promise<DeviceNote> {
+  return nativeInvoke("create_device_note", { request });
+}
+
+export async function getDeviceNotes(sessionId?: string): Promise<DeviceNote[]> {
+  return nativeInvoke("get_device_notes", { sessionId });
+}
+
+export async function updateDeviceNote(request: {
+  id: string;
+  content?: string;
+  completed?: boolean;
+  pinned?: boolean;
+  priority?: DeviceNotePriority;
+  dueDate?: string;
+  clearDueDate?: boolean;
+}): Promise<DeviceNote> {
+  return nativeInvoke("update_device_note", { request });
+}
+
+export async function deleteDeviceNote(id: string): Promise<void> {
+  return nativeInvoke("delete_device_note", { id });
+}
+
+export async function searchDeviceNotes(query: string, sessionId?: string): Promise<DeviceNote[]> {
+  return nativeInvoke("search_device_notes", { query, sessionId });
+}
+
+// --- Inventory providers ---
+
+export interface InventoryProviderDescriptor {
+  id: string;
+  name: string;
+  version: string;
+  readOnly: boolean;
+  capabilities: Array<"list_devices" | "search_devices">;
+}
+
+export interface InventorySource {
+  id: string;
+  providerId: "netbox";
+  name: string;
+  baseUrl: string;
+  tokenConfigured: boolean;
+  lastVerifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InventoryDevice {
+  workspaceTargetId?: string;
+  providerId: "netbox";
+  externalId: string;
+  name: string;
+  host?: string;
+  status?: string;
+  role?: string;
+  deviceType?: string;
+  vendor?: string;
+  model?: string;
+  serial?: string;
+  site?: string;
+  location?: string;
+  rack?: string;
+  rackPosition?: number;
+  tags: string[];
+}
+
+export interface InventoryDevicePage {
+  targets: Session[];
+  notePriorities: Record<string, DeviceNotePriority[]>;
+  devices: InventoryDevice[];
+  total: number;
+  truncated: boolean;
+}
+
+export async function getInventoryProviders(): Promise<InventoryProviderDescriptor[]> {
+  return nativeInvoke("get_inventory_providers");
+}
+
+export async function getInventorySources(): Promise<InventorySource[]> {
+  return nativeInvoke("get_inventory_sources");
+}
+
+export async function configureInventorySource(request: {
+  id?: string;
+  name: string;
+  baseUrl: string;
+  token?: string;
+}): Promise<InventorySource> {
+  return nativeInvoke("configure_inventory_source", { request });
+}
+
+export async function deleteInventorySource(id: string): Promise<void> {
+  return nativeInvoke("delete_inventory_source", { id });
+}
+
+export async function testInventorySource(id: string): Promise<{
+  reachable: boolean;
+  visibleDeviceCount: number;
+  verifiedAt: string;
+}> {
+  return nativeInvoke("test_inventory_source", { id });
+}
+
+export async function getInventoryDevices(sourceId: string, query?: string): Promise<InventoryDevicePage> {
+  return nativeInvoke("get_inventory_devices", { sourceId, query });
 }
 
 // --- Folders ---
@@ -155,12 +289,49 @@ export async function stopVncProxy(id: string): Promise<void> {
   return nativeInvoke("stop_vnc_proxy", { id });
 }
 
+export async function getStableUpdateMetadata(): Promise<ConstructorParameters<typeof import("@tauri-apps/plugin-updater").Update>[0] | null> {
+  return nativeInvoke("check_stable_update");
+}
+
 export async function stopMonitorWorkerForUpdate(): Promise<void> {
   return nativeInvoke("stop_monitor_worker_for_update");
 }
 
 export async function restartMonitorWorkerAfterUpdateFailure(): Promise<void> {
   return nativeInvoke("restart_monitor_worker_after_update_failure");
+}
+
+export interface DevUpdaterStatus {
+  enabled: boolean;
+  publicKeyConfigured: boolean;
+  tokenConfigured: boolean;
+  repository: string;
+}
+
+export interface DevUpdateMetadata {
+  version: string;
+  notes?: string;
+  publishedAt?: string;
+}
+
+export async function getDevUpdaterStatus(): Promise<DevUpdaterStatus> {
+  return nativeInvoke("get_dev_updater_status");
+}
+
+export async function configureDevUpdaterToken(token: string): Promise<void> {
+  return nativeInvoke("configure_dev_updater_token", { token });
+}
+
+export async function deleteDevUpdaterToken(): Promise<void> {
+  return nativeInvoke("delete_dev_updater_token");
+}
+
+export async function checkDevUpdate(): Promise<DevUpdateMetadata | null> {
+  return nativeInvoke("check_dev_update");
+}
+
+export async function installDevUpdate(expectedVersion: string): Promise<void> {
+  return nativeInvoke("install_dev_update", { expectedVersion });
 }
 
 // --- Network health monitoring ---

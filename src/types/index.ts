@@ -22,6 +22,8 @@ export interface BmcSessionConfig {
 }
 
 export interface Session extends BmcSessionConfig {
+  inventory_source_id?: string;
+  inventory_external_id?: string;
   id: string;
   name: string;
   host: string;

@@ -2,9 +2,12 @@ name: CI
 
 on:
   pull_request:
-    branches: [master]
+    branches: [develop, main, master]
   push:
-    branches: [master]
+    branches: [develop, main, master]
+
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -14,19 +17,19 @@ jobs:
         os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 20
           cache: npm
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
       - name: Rust cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
           workspaces: src-tauri
           key: ${{ matrix.os }}
@@ -37,6 +40,16 @@ jobs:
       - name: Validate release versions
         shell: pwsh
         run: ./scripts/validate-version.ps1
+
+      - name: Verify Stable and Dev isolation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/verify-edition-config.ps1
+
+      - name: Verify workflow safety
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/verify-workflow-safety.ps1
 
       - name: TypeScript check
         run: npx tsc --noEmit
@@ -62,6 +75,10 @@ jobs:
 
       - name: Run Rust tests
         run: cargo test --locked
+        working-directory: src-tauri
+
+      - name: Run Dev edition Rust tests
+        run: cargo test --locked --features dev-edition
         working-directory: src-tauri
 
       - name: Build frontend

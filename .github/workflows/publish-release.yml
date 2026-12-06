@@ -1,0 +1,101 @@
+name: Publish Production Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Prepared stable tag to publish
+        required: true
+        type: string
+      confirmation:
+        description: Type PUBLISH followed by the tag, for example PUBLISH v2.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-production-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    environment: production-release
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out publication verifier from workflow revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          path: publication-tools
+          persist-credentials: false
+
+      - name: Verify owner publication approval
+        shell: pwsh
+        env:
+          ACTOR: ${{ github.actor }}
+          OWNER: ${{ github.repository_owner }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: |
+          if ($env:ACTOR -cne $env:OWNER) { throw 'Only the repository owner may publish a production release.' }
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$') { throw 'A stable vMAJOR.MINOR.PATCH tag is required.' }
+          if ($env:CONFIRMATION -cne "PUBLISH $env:RELEASE_TAG") { throw 'Production publication confirmation did not match.' }
+          git fetch origin master --no-tags
+          if ($LASTEXITCODE -ne 0) { throw 'Production branch master is unavailable.' }
+          git merge-base --is-ancestor HEAD origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'The release tag is not contained in production branch master.' }
+          $verifierRevision = git -C publication-tools rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $verifierRevision -cne $env:GITHUB_SHA) { throw 'Publication verifier does not match the workflow dispatch revision.' }
+          git merge-base --is-ancestor $verifierRevision origin/master
+          if ($LASTEXITCODE -ne 0) { throw 'Publication verifier must come from production branch master.' }
+          $tagKey = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater.pubkey
+          $verifierKey = (Get-Content publication-tools/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater.pubkey
+          if (-not $tagKey -or $tagKey -cne $verifierKey) { throw 'Release tag and verifier must use the same Stable updater public key.' }
+          $packageVersion = node -p "require('./package.json').version"
+          if ($env:RELEASE_TAG -cne "v$packageVersion") { throw 'Release tag does not match package.json.' }
+
+          $release = gh release view $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --json isDraft,isPrerelease,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft -or $release.isPrerelease) { throw 'Expected an unpublished stable draft release.' }
+          $expectedAssets = @("SessionDock_${packageVersion}_x64-setup.exe", "SessionDock_${packageVersion}_x64-setup.exe.sig", 'latest.json')
+          foreach ($name in $expectedAssets) {
+            if (@($release.assets | Where-Object name -CEQ $name).Count -ne 1) { throw "Expected exactly one release asset named $name." }
+          }
+
+          $tempDirectory = Join-Path $env:RUNNER_TEMP 'sessiondock-publication-verification'
+          New-Item -ItemType Directory -Path $tempDirectory -Force | Out-Null
+          try {
+            foreach ($name in $expectedAssets) {
+              gh release download $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --pattern $name --dir $tempDirectory
+              if ($LASTEXITCODE -ne 0) { throw "Unable to download $name for verification." }
+            }
+            $installerName = $expectedAssets[0]
+            $signature = [IO.File]::ReadAllText((Join-Path $tempDirectory $expectedAssets[1])).Trim()
+            ./publication-tools/scripts/normalize-updater-manifest.ps1 -ManifestPath (Join-Path $tempDirectory 'latest.json') -Repository $env:RELEASE_REPOSITORY -Tag $env:RELEASE_TAG -InstallerName $installerName -ExpectedSignature $signature
+            cargo run --locked --manifest-path publication-tools/src-tauri/Cargo.toml --example verify_updater_signature -- (Join-Path $tempDirectory $installerName) (Join-Path $tempDirectory $expectedAssets[1]) $packageVersion
+            if ($LASTEXITCODE -ne 0) { throw 'Stable installer signature or signed version verification failed.' }
+          }
+          finally {
+            Remove-Item $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Publish approved release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          gh release edit $env:RELEASE_TAG --repo $env:RELEASE_REPOSITORY --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Production publication failed.' }

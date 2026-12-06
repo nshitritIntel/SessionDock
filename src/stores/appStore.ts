@@ -1,8 +1,12 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "../config/edition";
+import { recordSessionOpen } from "../api/commands";
+import { useSessionStore } from "./sessionStore";
+import { useToastStore } from "./toastStore";
 import type { BmcSessionConfig, Protocol } from "../types";
 
-export type ViewMode = "home" | "terminal" | "allSessions" | "favorites" | "recent" | "folder" | "group" | "activeConnections" | "transfers" | "tunnels" | "diagnostics" | "networkHealth" | "settings" | "credentials" | "tags";
+export type ViewMode = "home" | "terminal" | "allSessions" | "favorites" | "recent" | "folder" | "group" | "activeConnections" | "transfers" | "tunnels" | "diagnostics" | "networkHealth" | "notes" | "inventory" | "settings" | "credentials" | "tags";
 
 export type ConnectionStatus =
   | "idle"
@@ -143,6 +147,7 @@ export interface TerminalTab {
   protocol: Protocol;
   username?: string;
   password?: string;
+  quickConnectPasswordAuth?: boolean;
   credentialProfileId?: string;
   serialBaudRate?: number;
   keepaliveInterval?: number;
@@ -214,12 +219,22 @@ export const useAppStore = create<AppState>()(persist((set) => ({
   setSelectedGroupId: (id) => set({ selectedGroupId: id }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
-  addTab: (tab) =>
+  addTab: (tab) => {
+    const target = useSessionStore.getState().sessions.find(session => session.id === tab.sessionId);
+    if (target?.inventory_source_id && !target.host) return;
+    if (target) {
+      void recordSessionOpen(target.id).then(timestamp => {
+        useSessionStore.setState(state => ({ sessions: state.sessions.map(session => session.id === target.id ? {
+          ...session, last_connected_at: session.last_connected_at && session.last_connected_at > timestamp ? session.last_connected_at : timestamp, connection_count: session.connection_count + 1,
+        } : session) }));
+      }).catch(() => useToastStore.getState().addToast("error", "Could not record this session in Recent"));
+    }
     set((state) => ({
       tabs: [...state.tabs, tab],
       activeTabId: tab.id,
       currentView: "terminal",
-    })),
+    }));
+  },
 
   removeTab: (id) =>
     set((state) => {
@@ -370,7 +385,7 @@ export const useAppStore = create<AppState>()(persist((set) => ({
       } : tab),
     })),
 }), {
-  name: "sessiondock-app-ui",
+  name: storageKey("sessiondock-app-ui"),
   partialize: (state) => ({ sidebarWidth: state.sidebarWidth }),
 }));
 

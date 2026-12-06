@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useSessionStore } from "../stores/sessionStore";
 import { useAppStore } from "../stores/appStore";
-import { Search, Star, ArrowRight, Settings, Plus, FolderPlus, Download } from "lucide-react";
+import { Search, Star, ArrowRight, Settings, Plus, FolderPlus, Download, StickyNote, ServerCog } from "lucide-react";
 import type { Session } from "../types";
 
 interface CommandPaletteProps {
@@ -78,12 +78,14 @@ export function CommandPalette({ onClose }: CommandPaletteProps) {
     const q = query.slice(1).toLowerCase().trim();
     const all = [
       { id: "settings", label: "Settings", icon: Settings, action: () => { setCurrentView("settings"); onClose(); } },
+      { id: "notes", label: t("notes.title"), icon: StickyNote, action: () => { setCurrentView("notes"); onClose(); } },
+      { id: "inventory", label: t("inventory.title"), icon: ServerCog, action: () => { setCurrentView("inventory"); onClose(); } },
       { id: "newSession", label: "New Session", icon: Plus, action: () => { onClose(); } },
       { id: "newFolder", label: "New Folder", icon: FolderPlus, action: () => { onClose(); } },
       { id: "import", label: "Import Sessions", icon: Download, action: () => { onClose(); } },
     ];
     return q ? all.filter((c) => c.label.toLowerCase().includes(q)) : all;
-  }, [query, setCurrentView, onClose]);
+  }, [query, setCurrentView, onClose, t]);
 
   const handleSelect = (index: number) => {
     if (commands) {

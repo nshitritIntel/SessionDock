@@ -1,9 +1,13 @@
 pub mod bmc;
+pub mod build_info;
 pub mod credentials;
 pub mod data;
+pub mod dev_updater;
+pub mod device_notes;
 pub mod diagnostics;
 pub mod folders;
 pub mod groups;
+pub mod inventory;
 pub mod known_hosts;
 pub mod local_files;
 pub mod monitoring;

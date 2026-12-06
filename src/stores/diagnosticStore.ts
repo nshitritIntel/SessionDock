@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { storageKey } from "../config/edition";
 
 export type DiagnosticStatus = "running" | "completed" | "failed" | "cancelled";
 
@@ -149,7 +150,7 @@ export const useDiagnosticStore = create<DiagnosticState>()(
       })),
     }),
     {
-      name: "sessiondock-diagnostics",
+      name: storageKey("sessiondock-diagnostics"),
       storage: createJSONStorage(() => diagnosticStorage),
       partialize: (state) => ({ diagnostics: state.diagnostics }),
       merge: (persistedState, currentState) => ({

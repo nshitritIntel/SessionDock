@@ -52,10 +52,10 @@ export function SessionList({ sessions, title, onConnect, onScpConnect }: Sessio
             onPointerDown={(event) => beginSessionPointerDrag(event.nativeEvent, session.id)}
             onContextMenu={(event) => {
               event.preventDefault();
-              setEditingSession(session);
+              if (!session.inventory_source_id) setEditingSession(session);
             }}
             className="flex items-center gap-2 px-3 py-2 rounded-md hover:bg-dock-surface transition-colors group cursor-pointer"
-            onDoubleClick={() => onConnect(session)}
+            onDoubleClick={() => { if (!session.inventory_source_id || session.host) onConnect(session); }}
           >
             {/* Drag handle */}
             <GripVertical size={12} className="text-dock-text-muted opacity-0 group-hover:opacity-50 flex-shrink-0 cursor-grab" />
@@ -82,6 +82,7 @@ export function SessionList({ sessions, title, onConnect, onScpConnect }: Sessio
                 {session.favorite && (
                   <Star size={10} className="text-amber-400 fill-amber-400 flex-shrink-0" />
                 )}
+                {session.inventory_source_id && <span className="text-[10px] text-dock-text-muted">NetBox</span>}
               </div>
               <span className="text-[10px] text-dock-text-muted">
                 {session.host}{session.port > 0 && session.port !== 22 ? `:${session.port}` : ""}
@@ -94,12 +95,13 @@ export function SessionList({ sessions, title, onConnect, onScpConnect }: Sessio
             <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
               <button
                 onClick={(e) => { e.stopPropagation(); onConnect(session); }}
+                disabled={Boolean(session.inventory_source_id && !session.host)}
                 className="p-1.5 rounded hover:bg-dock-accent/20 text-dock-accent"
                 title={t("session.connect")}
               >
                 <ExternalLink size={12} />
               </button>
-              {session.protocol === "ssh" && onScpConnect && <button
+              {session.protocol === "ssh" && session.host && onScpConnect && <button
                 onClick={(e) => { e.stopPropagation(); onScpConnect(session); }}
                 className="p-1.5 rounded hover:bg-dock-accent/20 text-dock-accent"
                 title="Connect with SCP"
@@ -107,7 +109,7 @@ export function SessionList({ sessions, title, onConnect, onScpConnect }: Sessio
               >
                 <ArrowRightLeft size={12} />
               </button>}
-              <button
+              {!session.inventory_source_id && <><button
                 onClick={(e) => { e.stopPropagation(); setEditingSession(session); }}
                 className="p-1.5 rounded hover:bg-dock-surface-hover text-dock-text-muted hover:text-dock-text"
                 title="Edit"
@@ -120,7 +122,7 @@ export function SessionList({ sessions, title, onConnect, onScpConnect }: Sessio
                 title="Delete"
               >
                 <Trash2 size={12} />
-              </button>
+              </button></>}
             </div>
 
             {/* Delete confirmation inline */}

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TerminalPaneLayout } from "../components/terminal/TerminalPaneLayout";
 import { getPaneGeometry } from "../components/terminal/terminalPaneGeometry";
 import { useAppStore, type TerminalTab } from "../stores/appStore";
+import type { Session } from "../types";
 
 vi.mock("zustand/middleware", () => ({
   persist: (initializer: unknown) => initializer,
@@ -11,7 +12,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 vi.mock("../components/terminal/TerminalView", () => ({
-  TerminalView: ({ tabId }: { tabId: string }) => <div data-testid={`terminal-${tabId}`} />,
+  TerminalView: ({ tabId, authenticationMethod, credentialProfileId, privateKeyReference }: { tabId: string; authenticationMethod?: string; credentialProfileId?: string; privateKeyReference?: string }) => <div data-testid={`terminal-${tabId}`} data-method={authenticationMethod} data-profile={credentialProfileId} data-key={privateKeyReference} />,
 }));
 
 const tabs: TerminalTab[] = [
@@ -47,6 +48,16 @@ const tabs: TerminalTab[] = [
 describe("TerminalPaneLayout", () => {
   beforeEach(() => {
     useAppStore.setState({ tabs, activeTabId: "tab-a" });
+  });
+
+  it.each([undefined, "selected-profile"])("keeps Quick Connect password authentication and profile %s for a saved target", credentialProfileId => {
+    const tab = { ...tabs[0], quickConnectPasswordAuth: true, credentialProfileId };
+    const saved = { id: tab.sessionId, authentication_method: "private_key", credential_profile_id: "saved-profile", private_key_reference: "saved-key" } as Session;
+    render(<TerminalPaneLayout activeTab={tab} tabs={[tab]} sessions={[saved]} visible />);
+    const terminal = screen.getByTestId("terminal-tab-a");
+    expect(terminal.getAttribute("data-method")).toBe("password");
+    expect(terminal.getAttribute("data-profile")).toBe(credentialProfileId ?? null);
+    expect(terminal.hasAttribute("data-key")).toBe(false);
   });
 
   it("mounts each underlying terminal once and assigns an existing session to an empty pane", () => {

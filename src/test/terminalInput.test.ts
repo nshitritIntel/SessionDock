@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { getTerminalContextMenuAction, getTerminalShortcutAction, isMacPlatform, pasteTerminalClipboard } from "../utils/terminalInteraction";
+import { claimTerminalPasteShortcut, getTerminalContextMenuAction, getTerminalShortcutAction, isMacPlatform, pasteTerminalClipboard } from "../utils/terminalInteraction";
 
 /**
  * Terminal Input Safety Regression Tests
@@ -159,6 +159,24 @@ describe("Terminal local interactions", () => {
   it("owns Cmd+V on macOS without consuming Ctrl+V", () => {
     expect(getTerminalShortcutAction(keydown("v", false, true), false, true)).toBe("paste");
     expect(getTerminalShortcutAction(keydown("v"), false, true)).toBeNull();
+  });
+
+  it("claims each manually handled paste before the browser can emit it again", () => {
+    const calls: string[] = [];
+    const createEvent = () => ({
+      preventDefault: () => { calls.push("preventDefault"); },
+      stopPropagation: () => { calls.push("stopPropagation"); },
+    });
+
+    claimTerminalPasteShortcut(createEvent());
+    claimTerminalPasteShortcut(createEvent());
+
+    expect(calls).toEqual([
+      "preventDefault",
+      "stopPropagation",
+      "preventDefault",
+      "stopPropagation",
+    ]);
   });
 
   it("detects macOS platform names", () => {

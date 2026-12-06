@@ -63,15 +63,21 @@ use terminal::{NativeSshManager, SerialManager, TelnetManager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    updater_proxy::configure();
-
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_shell::init());
+
+    #[cfg(any(not(feature = "dev-edition"), feature = "dev-updater"))]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+
+    builder
         .setup(|app| {
+            #[cfg(all(target_os = "windows", feature = "dev-edition"))]
+            if let Some(window) = app.get_webview_window("main") {
+                window.set_icon(tauri::include_image!("icons/dev/128x128.png"))?;
+            }
             let app_data_dir = app
                 .path()
                 .app_data_dir()
@@ -97,16 +103,45 @@ pub fn run() {
             app.manage(SerialManager::new());
             app.manage(VncProxyManager::new());
 
-            log::info!("SessionDock initialized. DB: {:?}", db_path);
+            let build_info = commands::build_info::current_build_info(
+                &app.package_info().version.to_string(),
+            );
+            log::info!(
+                "SessionDock initialized. edition={} version={} commit={} build={} channel={} DB={:?}",
+                build_info.edition,
+                build_info.version,
+                build_info.commit_sha,
+                build_info.build_number,
+                build_info.update_channel,
+                db_path
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::build_info::get_build_info,
+            commands::dev_updater::get_dev_updater_status,
+            commands::dev_updater::configure_dev_updater_token,
+            commands::dev_updater::delete_dev_updater_token,
+            commands::dev_updater::check_dev_update,
+            commands::dev_updater::install_dev_update,
             commands::sessions::create_session,
+            commands::sessions::record_session_open,
             commands::sessions::get_sessions,
             commands::sessions::get_session,
             commands::sessions::update_session,
             commands::sessions::delete_session,
             commands::sessions::search_sessions,
+            commands::device_notes::create_device_note,
+            commands::device_notes::get_device_notes,
+            commands::device_notes::update_device_note,
+            commands::device_notes::delete_device_note,
+            commands::device_notes::search_device_notes,
+            commands::inventory::get_inventory_providers,
+            commands::inventory::get_inventory_sources,
+            commands::inventory::configure_inventory_source,
+            commands::inventory::delete_inventory_source,
+            commands::inventory::test_inventory_source,
+            commands::inventory::get_inventory_devices,
             commands::folders::create_folder,
             commands::folders::get_folders,
             commands::folders::update_folder,
@@ -204,6 +239,7 @@ pub fn run() {
             commands::vnc::get_vnc_proxy_diagnostics,
             commands::vnc::stop_vnc_proxy,
             stop_monitor_worker_for_update,
+            updater_proxy::check_stable_update,
             restart_monitor_worker_after_update_failure,
         ])
         .run(tauri::generate_context!())

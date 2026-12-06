@@ -4,12 +4,15 @@ import { listTerminalPaneIds, useAppStore, ViewMode } from "../stores/appStore";
 import { useSessionStore } from "../stores/sessionStore";
 import { FolderTree } from "./tree/FolderTree";
 import { getActiveFolderDrag, setActiveFolderDrag } from "../utils/folderTree";
-import { createSessionGroup, deleteFolder, deleteSession, updateFolder, updateSession } from "../api/commands";
+import { createSessionGroup, deleteFolder, deleteSession, getDeviceNotes, updateFolder, updateSession } from "../api/commands";
 import { useToastStore } from "../stores/toastStore";
 import { useTransferStore } from "../stores/transferStore";
 import { useTunnelStore } from "../stores/tunnelStore";
 import { useDiagnosticStore } from "../stores/diagnosticStore";
 import { createCsvExport, createSafeExport, saveTextFile } from "../utils/importExport";
+import { appDisplayName, isDevEdition } from "../config/edition";
+import devLogo from "../../src-tauri/icons/dev/32x32.png";
+import { ReleaseNotesBell } from "./ReleaseNotesBell";
 import {
   Home,
   List,
@@ -27,6 +30,8 @@ import {
   Network,
   Stethoscope,
   HeartPulse,
+  StickyNote,
+  ServerCog,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -102,8 +107,10 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     const rootName = folders.find((folder) => folder.id === folderId)?.name || "folder";
     const filename = rootName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "folder";
     if (format === "json") {
+      const includedSessionIds = new Set(includedSessions.map((session) => session.id));
+      const notes = (await getDeviceNotes()).filter((note) => includedSessionIds.has(note.sessionId));
       await saveTextFile(
-        JSON.stringify(createSafeExport(includedSessions, includedFolders, new Map()), null, 2),
+        JSON.stringify(createSafeExport(includedSessions, includedFolders, new Map(), notes), null, 2),
         `${filename}.json`,
         "JSON",
         ["json"],
@@ -124,6 +131,8 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     { view: "tunnels", icon: Network, label: t("sidebar.tunnels") },
     { view: "diagnostics", icon: Stethoscope, label: t("sidebar.diagnostics") },
     { view: "networkHealth", icon: HeartPulse, label: t("sidebar.networkHealth") },
+    { view: "notes", icon: StickyNote, label: t("sidebar.notes") },
+    { view: "inventory", icon: ServerCog, label: t("sidebar.inventory") },
   ];
   const activeConnectionCount = tabs.reduce((count, tab) => count + listTerminalPaneIds(tab.paneLayout ?? { type: "pane", id: tab.id }).length, 0);
 
@@ -134,10 +143,16 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     >
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-4 h-12 border-b border-dock-border flex-shrink-0">
-        <img src="/icon-32.png" alt="" aria-hidden="true" width="20" height="20" className="w-5 h-5" />
+        <img src={isDevEdition ? devLogo : "/icon-32.png"} alt="" aria-hidden="true" width="20" height="20" className="w-5 h-5" />
         <span className="text-[13px] font-semibold text-dock-text tracking-tight">
-          SessionDock
+          {appDisplayName}
         </span>
+        {isDevEdition && (
+          <span className="border border-amber-400/60 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+            DEV
+          </span>
+        )}
+        <ReleaseNotesBell />
       </div>
 
       {/* Search trigger */}

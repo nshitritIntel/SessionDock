@@ -5,6 +5,63 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.1.3]
+
+### Added
+
+- Add an independently installable SessionDock Dev edition with isolated application identity, data, WebView persistence, credentials, logs, window labeling, and manual Actions artifacts
+- Add pre-migration SQLite backups, newer-schema rejection, Stable/Dev acceptance procedures, and documented recovery steps
+- Add permanent production-safety agent instructions and development, architecture, release, and rollback documentation
+- Add traceable Dev build information, generated prerelease package metadata, SHA-256 files, and 30-day artifact retention
+- Add a feature-gated private Dev updater with OS-vault token storage, authenticated backend requests, strict prerelease ordering, separate signing trust, and explicit install approval
+- Add a protected manual workflow for immutable signed Windows Dev updates in the dedicated private distribution repository
+- Add actionable device notes with search, priorities, due dates, pinning, completion state, and secret-free backup/restore support
+- Add an offline release-notification center with exact-version, edition-isolated read state
+- Add a read-only NetBox inventory workspace with HTTPS device discovery, search, source verification, Quick Connect, and local SSH-session import
+- Store NetBox API tokens only in the edition-scoped operating-system vault while retaining non-secret source metadata in SQLite
+
+### Changed
+
+- Keep discovered Inventory devices out of Unfiled without removing them from workspace tools or Recent.
+
+- Include NetBox targets in Device Notes, Recent, and workspace connection pickers without a saved profile. Show labeled note priorities in Inventory and announce NetBox in the Dev release notes.
+- Select the Dev badge explicitly for the native Windows executable and running main window.
+
+- Separate owner-approved production draft preparation from final publication and require protected GitHub Environments for both production stages
+- Keep `master` as the authoritative production branch until an owner-approved migration, and align production ancestry checks with the verified branch
+- Run CI across `master`, reserved future `main`, and integration `develop` while pinning external GitHub Actions to immutable revisions and supported action runtimes
+- Preserve published Windows installers and signatures in the committed `release/` archive through reviewed pull requests
+- Resolve private Dev releases and assets through GitHub's authenticated API because private browser download URLs reject bearer tokens
+- Describe a saved private Dev token without claiming repository connectivity before a successful update check
+- Pin Tauri CLI 2.13.0 so updater signatures bind each package to its exact Dev version
+- Complete an authenticated, version-bound Windows Dev update while preserving the separately installed Stable product
+
+### Fixed
+
+- Prevent duplicate terminal paste and retry resolved SSH addresses through the handshake without changing the trusted hostname.
+- Restore configured Inventory targets on Stable startup and scope the Stable Windows updater's discovered proxy to update requests.
+
+- Restore the original Dev icons in the application bundle and sidebar without changing Stable branding
+- Keep the Windows Dev updater's proxy scoped to update requests and distinguish recognized NetBox denial reasons from unclassified gateway or API responses
+- Normalize full `Bearer` or `Token` authorization values copied from NetBox while preserving raw token support
+- Distinguish rejected NetBox credentials from missing device-view permission using a redacted read-only authentication check
+- Authenticate NetBox v2 `nbt_` API tokens with the required bearer scheme while preserving legacy token support
+- Resolve Windows PAC/WPAD proxy settings for updater-enabled Dev builds before contacting the private GitHub release API
+- Validate monitor worker startup and update shutdown against the current edition's isolated application data directory
+- Report private updater signature, download, and installation failures as distinct redacted stages
+
+### Security
+
+- Exclude the production updater and production signing credentials from Dev builds, clear inherited production updater trust, isolate the Dev OS-vault service, and refuse release artifact replacement
+- Patch the development-only `ws` dependency to remove the unbounded automatic-pong denial-of-service advisory
+- Enforce immutable action pins, read-only Dev permissions, manual production triggers, and the single authorized publication path in CI
+- Keep Dev update credentials out of frontend state, logs, SQLite, URLs, and binaries; reject missing authorization, Stable/RC versions, replay, downgrade, and mismatched install requests
+- Bound and validate private release metadata, require one manifest and Windows installer asset, and rewrite only the in-memory installer URL to the authenticated asset API
+- Reject publication when the signed updater artifact's trusted comment does not contain the exact manifest version
+- Restrict NetBox integrations to a fixed GET-only device endpoint with HTTPS enforcement, disabled redirects, bounded inputs and responses, redacted errors, and backend-only token handling
+
 ## [2.1.2] - 2026-12-01
 
 ### Fixed

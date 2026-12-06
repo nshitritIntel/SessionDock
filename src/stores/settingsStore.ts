@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { storageKey } from "../config/edition";
 
 interface SettingsState {
   // General
@@ -8,6 +9,8 @@ interface SettingsState {
   defaultProtocol: string;
   defaultSshPort: number;
   defaultTelnetPort: number;
+  defaultQuickConnectUsername: string;
+  defaultQuickConnectCredentialProfileId: string;
   language: string;
 
   // Terminal
@@ -41,6 +44,8 @@ export const useSettingsStore = create<SettingsState>()(
       defaultProtocol: "SSH",
       defaultSshPort: 22,
       defaultTelnetPort: 23,
+      defaultQuickConnectUsername: "",
+      defaultQuickConnectCredentialProfileId: "",
       language: "English",
 
       // Terminal defaults
@@ -65,7 +70,7 @@ export const useSettingsStore = create<SettingsState>()(
         set((state) => ({ ...state, [key]: value })),
     }),
     {
-      name: "sessiondock-settings",
+      name: storageKey("sessiondock-settings"),
     }
   )
 );

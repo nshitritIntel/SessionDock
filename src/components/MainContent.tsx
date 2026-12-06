@@ -16,8 +16,11 @@ import { TransfersView } from "./views/TransfersView";
 import { TunnelsView } from "./views/TunnelsView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
 import { NetworkHealthView } from "./views/NetworkHealthView";
+import { NotesView } from "./views/NotesView";
+import { InventoryView } from "./views/InventoryView";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import type { Session } from "../types";
+import type { InventoryDevice } from "../api/commands";
 
 interface MainContentProps {
   onNewSession: () => void;
@@ -25,9 +28,10 @@ interface MainContentProps {
   onQuickConnect: () => void;
   onImport: () => void;
   onScpSession: (session: Session) => void;
+  onInventoryConnect: (device: InventoryDevice) => void;
 }
 
-export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImport, onScpSession }: MainContentProps) {
+export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImport, onScpSession, onInventoryConnect }: MainContentProps) {
   const { t } = useTranslation();
   const { currentView, tabs, activeTabId, addTab, selectedFolderId, setCurrentView } = useAppStore();
   const { sessions } = useSessionStore();
@@ -121,6 +125,10 @@ export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImpor
               <DiagnosticsView onQuickConnect={onQuickConnect} />
             ) : currentView === "networkHealth" ? (
               <NetworkHealthView />
+            ) : currentView === "notes" ? (
+              <NotesView />
+            ) : currentView === "inventory" ? (
+              <InventoryView onConnect={onInventoryConnect} />
             ) : currentView === "allSessions" ? (
               <SessionList sessions={sessions} title="All Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
             ) : currentView === "favorites" ? (

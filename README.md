@@ -6,11 +6,29 @@ A modern desktop application for managing SSH, Telnet, Serial, BMC, and VNC remo
 
 Built for network engineers, data-center technicians, system administrators, and IT professionals who manage hundreds or thousands of network devices.
 
-![Version](https://img.shields.io/badge/version-2.1.2-blue)
+![Version](https://img.shields.io/badge/version-2.1.3-blue)
 ![Platform](https://img.shields.io/badge/release-Windows%20x64-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
+## Development Builds
+
+Development work and installers are isolated on `develop`. Open the persistent [SessionDock Dev Build workflow](https://github.com/nshitritIntel/SessionDock/actions/workflows/dev-build.yml), select the latest successful run, and download the Windows x64 artifact from **Artifacts**. Verify the included SHA-256 file before installation. Artifacts expire after 30 days; individual artifact URLs are not permanent.
+
+Public Actions artifacts are not confidential. Private signed Dev updates use a separate feed and signing key; see [Private Development Distribution](docs/PRIVATE_DEV_DISTRIBUTION.md). Stable never installs Dev artifacts.
+
 ## Current release highlights
+
+### What's new in 2.1.3
+
+- **NetBox Inventory:** configure a read-only HTTPS source, verify connectivity, search devices, connect over SSH, or import a saved profile. Both legacy and v2 tokens are supported and stored in the OS credential vault. See [NetBox setup and troubleshooting](docs/NETBOX_INTEGRATION.md).
+- **Device Notes:** search, pin, complete, prioritize, and set due dates on notes for saved or Inventory devices. Inventory shows labeled priorities for open notes, including red for High.
+- **Workspace tools:** use Inventory targets in Diagnostics, Transfers, and Tunnels through an authenticated SSH connection without importing them. For unattended Network Health monitoring, import a saved SSH profile and configure non-interactive authentication. Recent remembers opened devices across restarts; Unfiled contains only saved profiles without a folder.
+- **Quick Connect and terminals:** set a default username and credential profile, paste once per shortcut, and retry resolved SSH addresses through the handshake while preserving host identity checks.
+- **What's New:** the release bell shows bundled English or Hebrew notes offline and remembers which version you read.
+
+Existing Stable installations use **Check for updates** once the signed Windows release is published. Dev data and credentials remain separate; configure your NetBox source in Stable. The first launch backs up an existing older database before migrating to schema 17. Do not use an older binary with the migrated database; see [rollback and recovery](ROLLBACK.md).
+
+### Existing capabilities
 
 - Persistent Arista EOS and Cisco IOS/IOS-XE interface monitoring provides retained samples, reversible incident acknowledgement, baselines, comparisons, maintenance windows, and native alerts.
 - Integrated noVNC sessions include encrypted RealVNC RA2 and RA2_256 support through a pinned MPL-2.0 fork, with explicit server-key approval and an external RealVNC Viewer fallback.
@@ -40,6 +58,7 @@ Built for network engineers, data-center technicians, system administrators, and
 - **Tunnels workspace** - Open the tunnel creator on a connected SSH pane, inspect every active local, remote, and dynamic forward, filter runtime endpoints, focus its owning pane, and stop it from one operational table.
 - **Hostname and IP support** - Resolves DNS names, tries all resolved addresses, and reports connection errors by stage.
 - **Quick Connect** - Open SSH, SCP, Telnet, Serial, BMC, or VNC without creating a saved session first. SSH and SCP can use a saved password credential or manually entered credentials.
+- **NetBox inventory** - Configure HTTPS NetBox sources, search normalized device metadata, open devices in Quick Connect, or import local manual-authentication SSH sessions without granting SessionDock write access to NetBox.
 - **BMC / KVM over IP** - Open iDRAC, iLO, XClarity, Supermicro IPMI, and other browser-based management consoles in restricted native child WebViews or the default browser.
 - **VNC remote desktop** - Open saved or quick VNC sessions in an integrated noVNC workspace through a tokenized loopback bridge, with RealVNC Viewer available as an external fallback.
 - **BMC diagnostics** - Test HTTP(S) reachability, latency, authentication responses, and optional Redfish discovery before connecting.
@@ -121,6 +140,14 @@ All tunnel listeners are restricted to `127.0.0.1`.
 
 Diagnostics use backend allowlisted commands; this workspace does not accept arbitrary commands.
 
+### NetBox inventory
+
+1. Open **Inventory**, add a source, and enter its HTTPS NetBox base URL and API token.
+2. Select the source to browse up to 200 visible devices or search using NetBox's global device search.
+3. Use **Connect** to open an unsaved SSH Quick Connect, or **Import** to create a local SSH session that still requires explicit authentication.
+
+SessionDock calls only NetBox's device-list endpoint with `GET`; it does not create, update, or delete NetBox objects. The token remains in the edition-scoped operating-system vault and never enters SQLite, exports, or logs. Source name, base URL, verification time, and an opaque vault reference are stored locally. See [NetBox Integration](docs/NETBOX_INTEGRATION.md) for permissions, certificate expectations, and current limitations.
+
 ### Secure vault commands
 
 1. Open a connected SSH terminal and select **Secure vault command** from its toolbar. Use the inline composer or open the full side panel.
@@ -163,6 +190,7 @@ The detached monitor worker starts with SessionDock, checks due work every secon
 - No telemetry, no analytics, no cloud backend
 - All data stays local on your device
 - Credential vault abstraction for Windows Credential Manager and macOS Keychain
+- NetBox access is HTTPS-only, redirect-free, GET-only, response-bounded, and backed by edition-isolated OS-vault tokens; imported sessions contain no NetBox credential
 - BMC remote pages receive no SessionDock capability or privileged IPC access; popup creation is denied and navigation is limited to HTTP(S)
 - Token-, ticket-, and session-bearing console URLs are available ephemerally but omitted from persistence and export
 - Embedded BMC certificate validation remains enabled; SessionDock never applies a global TLS bypass
@@ -223,7 +251,7 @@ Download the Windows x64 NSIS installer from the [latest published GitHub releas
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 18
+- [Node.js](https://nodejs.org/) 20
 - [Rust](https://rustup.rs/) >= 1.89 (run `rustup default stable`)
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with "Desktop development with C++" workload
 - [Tauri CLI](https://v2.tauri.app/start/prerequisites/) (installed via npm)
@@ -234,10 +262,10 @@ Download the Windows x64 NSIS installer from the [latest published GitHub releas
 cd C:\projects\SessionDock
 
 # Install frontend dependencies
-npm install
+npm ci
 
-# Run in development mode (hot-reload)
-npm run tauri dev
+# Run isolated SessionDock Dev (hot-reload)
+npm run tauri:dev
 
 # Run frontend only (no Rust backend)
 npm run dev
@@ -254,7 +282,9 @@ npm run dev
 
 ### Release Builds
 
-The tag-triggered release workflow builds, signs, and publishes the Windows NSIS installer directly to GitHub Releases after the Windows security and test gates pass. Windows publication does not wait for Apple signing, notarization, or macOS packaging. macOS artifacts are built later through the separate manual macOS workflow and never block a Windows release. Release installers are not retained in the repository or copied into a local release folder.
+Development packages are generated manually by the **SessionDock Dev Build** workflow as short-lived Actions artifacts. They install as **SessionDock Dev**, use isolated data and credentials, and never enter the production update feed.
+
+Production preparation and publication are separate owner-approved workflows. See [DEVELOPMENT.md](DEVELOPMENT.md), [RELEASE_PROCESS.md](RELEASE_PROCESS.md), and [ROLLBACK.md](ROLLBACK.md). Published Windows installers and signatures are retained in the committed `release/` archive through reviewed pull requests.
 
 ### Run Tests
 
@@ -329,13 +359,20 @@ SessionDock/
 |   |   `-- lib.rs                # Tauri app setup + command registration
 |   |-- icons/                    # App icons (ICO, PNG, ICNS)
 |   |-- capabilities/             # Tauri security permissions
-|   `-- tauri.conf.json           # Tauri configuration
+|   |-- tauri.conf.json           # Stable Tauri configuration
+|   `-- tauri.dev.conf.json       # Isolated Dev override
 |-- scripts/                      # Build and update scripts
 |-- .github/                      # CI/CD workflows
 |   |-- workflows/ci.yml          # PR checks (lint, test, build)
-|   |-- workflows/release.yml     # Independent Windows x64 release pipeline
-|   `-- workflows/release-macos.yml # Optional later macOS artifact pipeline
+|   |-- workflows/dev-build.yml   # Manual Dev Actions artifacts
+|   |-- workflows/publish-dev-release.yml # Protected private Dev updater publication
+|   |-- workflows/release.yml     # Owner-approved production draft preparation
+|   |-- workflows/publish-release.yml # Separate production publication approval
+|   `-- workflows/release-macos.yml # Owner-approved macOS artifact pipeline
 |-- build.ps1                     # One-command build script
+|-- DEVELOPMENT.md                # Stable/Dev development guide
+|-- RELEASE_PROCESS.md            # Production approval and publication
+|-- ROLLBACK.md                   # Binary and data recovery
 |-- SECURITY.md                   # Security model documentation
 |-- CONTRIBUTING.md               # Contribution guidelines
 |-- CHANGELOG.md                  # Version history
@@ -344,27 +381,15 @@ SessionDock/
 
 ## Auto-Updates
 
-SessionDock includes a built-in update system:
+Stable SessionDock includes a built-in signed update system:
 
 1. On launch, it checks a GitHub Releases endpoint for new versions
 2. If an update is available, a notification appears with version info and release notes
 3. Click "Update Now" to download and install in-place (no manual uninstall needed)
 
-**To publish an update:**
+SessionDock Dev never registers the production updater. Normal Dev builds support manual installation only; separately signed, updater-enabled Dev builds can use the authenticated private distribution channel after its end-to-end acceptance gate passes. Stable release preparation creates a signed draft after owner and environment approval; a separate owner-approved workflow verifies and publishes that draft. See [RELEASE_PROCESS.md](RELEASE_PROCESS.md) and [docs/PRIVATE_DEV_DISTRIBUTION.md](docs/PRIVATE_DEV_DISTRIBUTION.md).
 
-```powershell
-# One-time repository setup (run only from a trusted machine):
-Get-Content src-tauri\.tauri-private-key -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY
-Get-Content src-tauri\.tauri-key-password -Raw | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-
-# For each release, synchronize and validate every version declaration,
-# commit the result, then push a matching version tag.
-.\scripts\bump-version.ps1 -Version 2.0.9
-git tag v2.0.9
-git push origin v2.0.9
-```
-
-The release workflow creates a draft, requires the Windows x64 quality and build gates to pass, uploads signed updater artifacts, and only then publishes the release. Installed copies check shortly after launch, whenever the app becomes active, and every six hours. The updater downloads, verifies, installs, and restarts SessionDock in place.
+Installed Stable copies check shortly after launch, whenever the app becomes active, and every six hours. The updater downloads, verifies, installs, and restarts SessionDock in place.
 
 Do not publish a macOS artifact until the ARM64 runner, signing, notarization, installation, notification delivery, VNC interoperability, and worker lifecycle have been validated on a physical or representative Apple Silicon system.
 

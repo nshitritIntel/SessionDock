@@ -1,4 +1,5 @@
 import type { Session, Folder } from "../types";
+import type { DeviceNote, DeviceNotePriority } from "../api/commands";
 import { nativeInvoke } from "../api/native";
 import { safePersistedBmcUrl } from "./bmcUrl";
 
@@ -10,9 +11,11 @@ export interface SafeExportData {
   sessions: SafeExportSession[];
   folders: Folder[];
   tags: string[];
+  device_notes?: SafeExportDeviceNote[];
 }
 
 export interface SafeExportSession {
+  source_ref?: string;
   name: string;
   host: string;
   port: number;
@@ -48,6 +51,15 @@ export interface SafeExportSession {
   reconnect_mode?: Session["reconnect_mode"];
 }
 
+export interface SafeExportDeviceNote {
+  session_ref: string;
+  content: string;
+  completed: boolean;
+  pinned: boolean;
+  priority: DeviceNotePriority;
+  due_date?: string;
+}
+
 export type ImportFolder = Pick<Folder, "id" | "name" | "parent_id" | "sort_order">;
 
 export interface CsvImportData {
@@ -62,7 +74,9 @@ export function createSafeExport(
   sessions: Session[],
   folders: Folder[],
   sessionTags: Map<string, string[]>,
+  deviceNotes: DeviceNote[] = [],
 ): SafeExportData {
+  sessions = sessions.filter(session => !session.inventory_source_id);
   const allTags = new Set<string>();
   sessionTags.forEach((tags) => tags.forEach((t) => allTags.add(t)));
 
@@ -72,6 +86,7 @@ export function createSafeExport(
     application: "SessionDock",
     contains_credentials: false,
     sessions: sessions.map((s) => ({
+      source_ref: s.id,
       name: s.name,
       host: s.host,
       port: s.port,
@@ -108,6 +123,16 @@ export function createSafeExport(
     })),
     folders,
     tags: Array.from(allTags),
+    device_notes: deviceNotes
+      .filter((note) => sessions.some((session) => session.id === note.sessionId))
+      .map((note) => ({
+        session_ref: note.sessionId,
+        content: note.content,
+        completed: note.completed,
+        pinned: note.pinned,
+        priority: note.priority,
+        due_date: note.dueDate,
+      })),
   };
 }
 
@@ -115,6 +140,7 @@ export function createSafeExport(
  * Create CSV export of non-secret session data
  */
 export function createCsvExport(sessions: Session[], folders: Folder[] = []): string {
+  sessions = sessions.filter(session => !session.inventory_source_id);
   const headers = [
     "Record Type", "Folder ID", "Folder Parent ID", "Folder Name", "Folder Sort Order",
     "Name", "Host", "Port", "Protocol", "Username",
@@ -323,13 +349,46 @@ function parseCsvLine(line: string): string[] {
 export function parseJsonImport(json: string): SafeExportData | null {
   try {
     const data = JSON.parse(json);
-    if (data.application === "SessionDock" && data.version) {
+    if (data.application === "SessionDock" && data.version && Array.isArray(data.sessions)) {
+      if (data.device_notes !== undefined) {
+        if (!Array.isArray(data.device_notes)) return null;
+        const refs = new Set<string>();
+        for (const session of data.sessions) {
+          if (!session || typeof session !== "object") return null;
+          const ref = session.source_ref;
+          if (ref === undefined) continue;
+          if (typeof ref !== "string" || !ref.trim() || refs.has(ref)) return null;
+          refs.add(ref);
+        }
+        for (const note of data.device_notes) {
+            if (!note || !refs.has(note.session_ref) || typeof note.content !== "string") return null;
+            const content = trimNoteField(note.content);
+            if (!content || content.length > 20000 || /\p{Surrogate}/u.test(content) || Array.from(content).length > 10000 ||
+              typeof note.completed !== "boolean" || typeof note.pinned !== "boolean" ||
+              !["low", "normal", "high", "critical"].includes(note.priority)) return null;
+          if (note.due_date != null) {
+            if (typeof note.due_date !== "string") return null;
+            const date = trimNoteField(note.due_date);
+            if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+                new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)) return null;
+          }
+        }
+      }
       return data as SafeExportData;
     }
     return null;
   } catch {
     return null;
   }
+}
+
+function trimNoteField(value: string): string {
+  const whitespace = /\p{White_Space}/u;
+  let start = 0;
+  let end = value.length;
+  while (start < end && whitespace.test(value[start])) start++;
+  while (end > start && whitespace.test(value[end - 1])) end--;
+  return value.slice(start, end);
 }
 
 /**

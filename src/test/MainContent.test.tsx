@@ -1,14 +1,17 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { recordSessionOpen } from "../api/commands";
+import type { Session } from "../types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MainContent } from "../components/MainContent";
 import { useAppStore } from "../stores/appStore";
 import { useSessionStore } from "../stores/sessionStore";
 
 vi.mock("../components/TerminalTabs", () => ({ TerminalTabs: () => <div>terminal-tabs</div> }));
+vi.mock("../api/commands", async original => ({ ...await original<typeof import("../api/commands")>(), recordSessionOpen: vi.fn() }));
 vi.mock("../components/terminal/TerminalPaneLayout", () => ({
   TerminalPaneLayout: ({ visible }: { visible: boolean }) => <div data-testid="terminal-pane" className={visible ? "z-10" : "hidden"} />,
 }));
-vi.mock("../components/views/SessionList", () => ({ SessionList: ({ title }: { title: string }) => <div>{title}</div> }));
+vi.mock("../components/views/SessionList", () => ({ SessionList: ({ title, sessions }: { title: string; sessions: Session[] }) => <div><span>{title}</span><output>{sessions.map(session => session.name).join(",")}</output></div> }));
 vi.mock("../components/views/HomeView", () => ({ HomeView: () => <div>home-view</div> }));
 vi.mock("../components/views/SettingsView", () => ({ SettingsView: () => null }));
 vi.mock("../components/views/CredentialsView", () => ({ CredentialsView: () => null }));
@@ -26,6 +29,7 @@ const props = {
   onQuickConnect: vi.fn(),
   onImport: vi.fn(),
   onScpSession: vi.fn(),
+  onInventoryConnect: vi.fn(),
 };
 
 describe("MainContent", () => {
@@ -63,5 +67,17 @@ describe("MainContent", () => {
     render(<MainContent {...props} />);
 
     expect(screen.getByTestId("terminal-pane")).toHaveClass("z-10");
+  });
+
+  it("records both saved and Inventory tab opens and orders Recent newest first", async () => {
+    const base = useAppStore.getState().tabs[0];
+    const sessions = [{id:"saved", name:"Saved"}, {id:"inventory", name:"Inventory", inventory_source_id:"source"}].map(session => ({ ...session, host:base.host, connection_count:0 } as Session));
+    useSessionStore.setState({sessions});
+    vi.mocked(recordSessionOpen).mockResolvedValueOnce("2026-12-01T00:00:00Z").mockResolvedValueOnce("2026-12-02T00:00:00Z");
+    for (const session of sessions) useAppStore.getState().addTab({...base, id:session.id, sessionId:session.id});
+    await waitFor(() => expect(useSessionStore.getState().sessions.every(session => session.connection_count === 1)).toBe(true));
+    useAppStore.getState().setCurrentView("recent");
+    render(<MainContent {...props} />);
+    expect(screen.getByText("Inventory,Saved")).toBeInTheDocument();
   });
 });

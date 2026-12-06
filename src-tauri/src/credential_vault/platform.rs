@@ -7,7 +7,11 @@ use crate::error::AppError;
 pub struct PlatformVault;
 
 impl PlatformVault {
+    #[cfg(not(feature = "dev-edition"))]
     const SERVICE_NAME: &'static str = "sessiondock";
+
+    #[cfg(feature = "dev-edition")]
+    const SERVICE_NAME: &'static str = "sessiondock-dev";
 
     fn entry(key: &str) -> Result<keyring::Entry, AppError> {
         keyring::Entry::new(Self::SERVICE_NAME, key)
@@ -56,6 +60,23 @@ impl CredentialVault for PlatformVault {
             Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(AppError::CredentialVault(e.to_string())),
         }
+    }
+}
+
+#[cfg(test)]
+mod edition_tests {
+    use super::PlatformVault;
+
+    #[cfg(not(feature = "dev-edition"))]
+    #[test]
+    fn stable_uses_production_vault_service() {
+        assert_eq!(PlatformVault::SERVICE_NAME, "sessiondock");
+    }
+
+    #[cfg(feature = "dev-edition")]
+    #[test]
+    fn dev_uses_isolated_vault_service() {
+        assert_eq!(PlatformVault::SERVICE_NAME, "sessiondock-dev");
     }
 }
 
