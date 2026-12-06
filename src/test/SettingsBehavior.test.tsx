@@ -48,6 +48,8 @@ describe("settings runtime behavior", () => {
       defaultProtocol: "SSH",
       defaultSshPort: 22,
       defaultTelnetPort: 23,
+      defaultQuickConnectUsername: "",
+      defaultQuickConnectCredentialProfileId: "",
     });
     vi.unstubAllGlobals();
   });
@@ -67,6 +69,59 @@ describe("settings runtime behavior", () => {
       protocol: "telnet",
       port: 2323,
     }));
+  });
+
+  it("uses a valid default credential profile without persisting its secret", () => {
+    useSessionStore.setState({
+      credentials: [{
+        id: "credential-1",
+        name: "Network admin",
+        username: "netadmin",
+        authentication_method: "password",
+        vault_reference: "vault://credential-1",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      }],
+    });
+    useSettingsStore.setState({
+      defaultQuickConnectUsername: "fallback-user",
+      defaultQuickConnectCredentialProfileId: "credential-1",
+    });
+
+    render(<QuickConnect onConnect={vi.fn()} onCancel={vi.fn()} />);
+
+    expect(screen.getByLabelText("sshAuth.credentialProfile")).toHaveValue("credential-1");
+    expect(screen.getByDisplayValue("netadmin")).toBeDisabled();
+    expect(screen.queryByDisplayValue("vault://credential-1")).not.toBeInTheDocument();
+  });
+
+  it("keeps explicit Quick Connect values ahead of saved defaults", () => {
+    useSettingsStore.setState({
+      defaultQuickConnectUsername: "default-user",
+      defaultQuickConnectCredentialProfileId: "deleted-credential",
+    });
+
+    render(<QuickConnect
+      initialConfig={{ username: "session-user", credential_profile_id: undefined }}
+      onConnect={vi.fn()}
+      onCancel={vi.fn()}
+    />);
+
+    expect(screen.getByLabelText("sshAuth.credentialProfile")).toHaveValue("");
+    expect(screen.getByDisplayValue("session-user")).toBeEnabled();
+  });
+
+  it("fails closed when an explicit credential profile is unavailable", () => {
+    useSettingsStore.setState({ defaultQuickConnectUsername: "default-user" });
+
+    render(<QuickConnect
+      initialConfig={{ credential_profile_id: "missing-credential" }}
+      onConnect={vi.fn()}
+      onCancel={vi.fn()}
+    />);
+
+    expect(screen.getByLabelText("sshAuth.credentialProfile")).toHaveValue("");
+    expect(screen.getByPlaceholderText("(optional - SSH will prompt if needed)")).toHaveValue("");
   });
 
   it("requires confirmation before closing a connected tab", () => {

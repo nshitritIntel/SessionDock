@@ -110,7 +110,15 @@ export function SettingsView() {
 }
 
 function GeneralSettings() {
+  const { t } = useTranslation();
   const s = useSettingsStore();
+  const credentials = useSessionStore((state) => state.credentials);
+  const passwordCredentials = credentials.filter(
+    (credential) => credential.authentication_method === "password",
+  );
+  const selectedCredentialProfileId = passwordCredentials.some(
+    (credential) => credential.id === s.defaultQuickConnectCredentialProfileId,
+  ) ? s.defaultQuickConnectCredentialProfileId : "";
   return (
     <div className="space-y-6 max-w-lg">
       <SettingGroup title="Startup">
@@ -146,6 +154,27 @@ function GeneralSettings() {
             s.updateSetting("defaultTelnetPort", parseInt(v) || 23)
           }
         />
+        <LiveInput
+          label={t("quickConnect.defaultUsername")}
+          value={s.defaultQuickConnectUsername}
+          onChange={(v) => s.updateSetting("defaultQuickConnectUsername", v)}
+        />
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor="default-quick-connect-credential" className="text-xs text-dock-text-muted">
+            {t("quickConnect.defaultCredentialProfile")}
+          </label>
+          <select
+            id="default-quick-connect-credential"
+            value={selectedCredentialProfileId}
+            onChange={(event) => s.updateSetting("defaultQuickConnectCredentialProfileId", event.target.value)}
+            className="max-w-64 px-2 py-1 rounded bg-dock-bg border border-dock-border text-xs text-dock-text focus:border-dock-accent focus:outline-none"
+          >
+            <option value="">{t("quickConnect.noDefaultCredential")}</option>
+            {passwordCredentials.map((credential) => (
+              <option key={credential.id} value={credential.id}>{credential.name} ({credential.username})</option>
+            ))}
+          </select>
+        </div>
       </SettingGroup>
       <SettingGroup title="Language">
         <LiveSelect

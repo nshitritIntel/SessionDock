@@ -25,21 +25,37 @@ export interface QuickConnectConfig extends Partial<BmcSessionConfig> {
   serial_baud_rate: number;
 }
 
+function hasOwnSetting<T extends object>(value: T | undefined, key: PropertyKey): boolean {
+  return value !== undefined && Object.prototype.hasOwnProperty.call(value, key);
+}
+
 export function QuickConnect({ onConnect, onCancel, initialConfig }: QuickConnectProps) {
   const { t } = useTranslation();
   const credentials = useSessionStore((state) => state.credentials);
   const passwordCredentials = credentials.filter((credential) => credential.authentication_method === "password");
   const defaults = useSettingsStore.getState();
   const defaultProtocol = defaults.defaultProtocol.toLowerCase() as "ssh" | "telnet" | "serial";
+  const hasInitialCredentialProfile = hasOwnSetting(initialConfig, "credential_profile_id");
+  const requestedCredentialProfileId = hasInitialCredentialProfile
+    ? initialConfig?.credential_profile_id
+    : defaults.defaultQuickConnectCredentialProfileId;
+  const defaultCredential = passwordCredentials.find((credential) => credential.id === requestedCredentialProfileId);
+  const initialUsername = hasOwnSetting(initialConfig, "username")
+    ? initialConfig?.username || ""
+    : defaultCredential?.username || (hasInitialCredentialProfile ? "" : defaults.defaultQuickConnectUsername);
+  const remainingInitialConfig = { ...initialConfig };
+  delete remainingInitialConfig.username;
+  delete remainingInitialConfig.credential_profile_id;
   const [config, setConfig] = useState<QuickConnectConfig>({
     host: "",
     port: defaultProtocol === "telnet" ? defaults.defaultTelnetPort : defaultProtocol === "serial" ? 0 : defaults.defaultSshPort,
     protocol: defaultProtocol,
-    username: "",
+    username: initialUsername,
     password: "",
+    credential_profile_id: defaultCredential?.id,
     saveAsSession: false,
     serial_baud_rate: 9600,
-    ...initialConfig,
+    ...remainingInitialConfig,
   });
   const [showTelnetWarning, setShowTelnetWarning] = useState(false);
 

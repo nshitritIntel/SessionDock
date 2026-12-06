@@ -231,7 +231,10 @@
   "quickConnect": {
     "scpNotice": "SCP uses a secure SSH connection. After connecting, the Files panel opens in SCP mode so you can upload or download a specific remote file.",
     "enterManually": "Enter username and password manually",
-    "noSavedCredentials": "No saved password credentials are available. Create one in Credentials, or enter the details manually."
+    "noSavedCredentials": "No saved password credentials are available. Create one in Credentials, or enter the details manually.",
+    "defaultUsername": "Default Quick Connect username",
+    "defaultCredentialProfile": "Default Quick Connect credential",
+    "noDefaultCredential": "Enter credentials manually"
   },
   "session": {
     "deleteConfirm": "Delete {{name}}?",
