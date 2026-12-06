@@ -249,10 +249,12 @@ describe("JSON Import", () => {
     const parse = (device_notes: unknown) => parseJsonImport(JSON.stringify({ ...data, device_notes }));
     expect(parse([note, { ...note, due_date: "2028-02-29" }])).not.toBeNull();
     expect(parse([{ ...note, content: "\uFEFF", due_date: "\u00852028-02-29\u0085" }])).not.toBeNull();
+    expect(parse([{ ...note, content: "\uD83D\uDCDD".repeat(10000) }])).not.toBeNull();
     for (const invalid of [{}, null, [null], [note, { ...note, session_ref: "missing" }],
       [{ ...note, content: " " }], [{ ...note, content: "x".repeat(10001) }], [{ ...note, pinned: 1 }],
       [{ ...note, completed: "false" }], [{ ...note, priority: "urgent" }], [{ ...note, due_date: 1 }],
       [{ ...note, content: "\u0085" }], [{ ...note, content: "\uFEFF" + "x".repeat(10000) }],
+      [{ ...note, content: "\uD800" }], [{ ...note, content: "\uDC00" }],
       [{ ...note, due_date: "\uFEFF2028-02-29" }], [{ ...note, due_date: "2026-02-29" }]]) expect(parse(invalid)).toBeNull();
     expect(parseJsonImport(JSON.stringify({ ...data, sessions: [...data.sessions, ...data.sessions], device_notes: [note] }))).toBeNull();
   });

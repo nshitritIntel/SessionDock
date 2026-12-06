@@ -363,7 +363,7 @@ export function parseJsonImport(json: string): SafeExportData | null {
         for (const note of data.device_notes) {
             if (!note || !refs.has(note.session_ref) || typeof note.content !== "string") return null;
             const content = trimNoteField(note.content);
-            if (!content || Array.from(content).length > 10000 ||
+            if (!content || content.length > 20000 || /\p{Surrogate}/u.test(content) || Array.from(content).length > 10000 ||
               typeof note.completed !== "boolean" || typeof note.pinned !== "boolean" ||
               !["low", "normal", "high", "critical"].includes(note.priority)) return null;
           if (note.due_date != null) {
@@ -383,7 +383,12 @@ export function parseJsonImport(json: string): SafeExportData | null {
 }
 
 function trimNoteField(value: string): string {
-  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  const whitespace = /\p{White_Space}/u;
+  let start = 0;
+  let end = value.length;
+  while (start < end && whitespace.test(value[start])) start++;
+  while (end > start && whitespace.test(value[end - 1])) end--;
+  return value.slice(start, end);
 }
 
 /**
