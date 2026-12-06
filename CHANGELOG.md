@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Resolve private Dev releases and assets through GitHub's authenticated API because private browser download URLs reject bearer tokens
 - Describe a saved private Dev token without claiming repository connectivity before a successful update check
 - Pin Tauri CLI 2.13.0 so updater signatures bind each package to its exact Dev version
+- Complete an authenticated, version-bound Windows Dev update while preserving the separately installed Stable product
 
 ### Fixed
 

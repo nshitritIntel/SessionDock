@@ -2,9 +2,9 @@
 
 ## Status
 
-Private development distribution is **ACTIVATED; END-TO-END UPDATE TEST IN PROGRESS**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
+Private development distribution is **ACTIVATED; WINDOWS END-TO-END UPDATE PASS; NEGATIVE TESTS REMAIN**. The owner approved the architecture, and the dedicated private `nshitritIntel/SessionDock-Dev-Releases` repository, `development-distribution` Environment, `develop` deployment restriction, owner reviewer, dedicated Dev signing key, public variables, and protected secrets are configured.
 
-Signed private releases through `2.1.3-dev.15` were published. `dev.8`, `dev.10`, `dev.12`, and the edition-aware worker bridge `dev.14` were installed successfully on Windows. `dev.14` retained the saved token and discovered `dev.15` through the authenticated private API, but Tauri rejected installation before NSIS launch because the CLI 2.11.4 signature did not bind the announced app version. Tauri CLI 2.13.0 is now pinned, and publication cryptographically verifies the installer plus exact signed Dev version with the same Minisign library as the updater. An ephemeral-key test accepted the valid pair and rejected tampered bytes and a mismatched version. A newly published target is still required for end-to-end acceptance. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed, reuse the Stable updater key, or disable signed-version validation as a workaround.
+Signed private releases through `2.1.3-dev.16` were published. The installed `dev.14` bridge retained the saved token, discovered version-bound `dev.16` through the authenticated private API, verified and installed it, and restarted successfully. Windows reports Dev `2.1.3-dev.16` under `C:\Program Files\SessionDock Dev`; Stable remains `2.1.2` under `C:\Program Files\SessionDock`. Tauri CLI 2.13.0 is pinned, and publication cryptographically verifies the installer plus exact signed Dev version with the same Minisign library as the updater. An ephemeral-key test also accepted the valid pair and rejected tampered bytes and a mismatched version. Normal Dev builds remain updater-disabled. Never point Dev at a public unsigned feed, reuse the Stable updater key, or disable signed-version validation as a workaround.
 
 ## Recommended Design
 
@@ -58,14 +58,13 @@ Implemented on `develop`:
 5. The manual Windows workflow validates code, identity, checksums, cryptographic signature, exact signed version, manifest, and monotonic version ordering before publication.
 6. The Dev-only Settings UI requires an explicit check and install/restart confirmation, including an active-session warning.
 
-Still required before declaring the private updater operational:
+Still required for broader private-updater acceptance:
 
-1. Publish a package with an exact version-bound updater signature.
-2. Update to it through the installed `dev.14` bridge package and verify restart plus installed version.
-3. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
-4. Add macOS only after its signing, notarization, and physical-device gates are available.
+1. Execute invalid signature, corrupted package, expired/revoked authorization, cross-channel manifest, network failure, active-session, data-preservation, and out-of-order publication tests.
+2. Verify Dev data preservation and Stable data isolation across a packaged update using disposable fixtures.
+3. Add macOS only after its signing, notarization, and physical-device gates are available.
 
-Do not enable the `dev-updater` feature or update UI until all tests pass against the private repository.
+Keep the `dev-updater` feature restricted to explicitly published private-channel builds until the remaining acceptance tests pass.
 
 ## Manual Fallback
 

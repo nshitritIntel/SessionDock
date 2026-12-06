@@ -18,20 +18,20 @@ Status values are `PASS`, `FAIL`, `BLOCKED`, or `NOT TESTED`.
 | Private Dev updater unit gates     | PASS       | Rust and React tests cover strict Dev versions, token validation, disabled state, credential clearing, checked-version install, and session warning. |
 | Private distribution configuration | PASS      | Dedicated private repository, protected Environment, separate signing credentials, public variables, and scoped publication token are configured. |
 | Windows Dev package generation     | PASS       | Clean-target NSIS build produced `SessionDock Dev` version `2.1.3-dev.999`; product metadata and SHA-256 were verified.                             |
-| Windows side-by-side installation  | NOT TESTED | Requires installation on a disposable Windows machine.                                                                                              |
+| Windows side-by-side installation  | PASS       | Windows reports Dev `2.1.3-dev.16` under `C:\Program Files\SessionDock Dev` and Stable `2.1.2` under `C:\Program Files\SessionDock`.                  |
 | macOS Dev app/DMG                  | BLOCKED    | Requires macOS runner/device; signing/notarization credentials are not verified.                                                                    |
 | Rust dependency audit              | BLOCKED    | Local RustSec database fetch failed at the network boundary; the security workflow retains the audit gate.                                          |
 | GitHub protection denial           | BLOCKED    | Owner must configure and verify branch/tag/environment settings.                                                                                    |
 
 ## Requirement Status Ledger
 
-These statuses describe executed acceptance evidence as of 2026-12-03. Automated configuration or unit evidence is named explicitly; it does not imply a packaged manual workflow was exercised.
+These statuses describe executed acceptance evidence as of 2026-12-06. Automated configuration or unit evidence is named explicitly; it does not imply a packaged manual workflow was exercised.
 
 ### Installation And Isolation
 
 | Scenario                                       | Status     | Evidence or blocker                                                                    |
 | ---------------------------------------------- | ---------- | -------------------------------------------------------------------------------------- |
-| Stable and Dev install simultaneously          | NOT TESTED | Requires a disposable Windows/macOS machine.                                           |
+| Stable and Dev install simultaneously          | PASS       | Windows uninstall metadata confirms distinct installed Stable and Dev products and paths. |
 | Stable and Dev run simultaneously              | NOT TESTED | Requires packaged side-by-side execution.                                              |
 | Different application identifiers              | PASS       | Edition verifier executed against both Tauri configurations.                           |
 | Different runtime data directories             | NOT TESTED | Identifier derivation reviewed; runtime paths still require side-by-side observation.  |
@@ -68,7 +68,7 @@ These statuses describe executed acceptance evidence as of 2026-12-03. Automated
 | Failed builds never become valid updates               | PASS       | Publication remains draft until tests, package checks, checksum, signature, manifest, and redownload verification pass. |
 | Authenticated private update discovery                 | PASS       | Packaged `dev.12` retained the saved token and discovered signed private update `dev.13` through the authenticated API and Windows PAC/WPAD path. |
 | Published signature version binding                    | PASS       | With an ephemeral key, the publication verifier accepted the signed bytes and exact version, then rejected tampered bytes and a mismatched version. |
-| Signed Dev update installation                         | FAIL       | Installed `dev.14` discovered `dev.15`, but Tauri rejected its legacy signature because it did not bind the announced version. A newly published version-bound target is required. |
+| Signed Dev update installation                         | PASS       | Installed `dev.14` discovered and installed version-bound `dev.16`; Windows reports Dev `2.1.3-dev.16` afterward. |
 | Dev updates preserve Dev data                          | NOT TESTED | Requires installation of two packaged Dev versions.                                                             |
 | Update failure leaves Dev usable                       | NOT TESTED | Backend restarts monitoring after install failure; packaged failure injection is required.                      |
 | Active operations are not interrupted without approval | PASS       | React test verifies active-session closure is disclosed before the checked version is submitted for install.    |
@@ -79,7 +79,7 @@ These statuses describe executed acceptance evidence as of 2026-12-03. Automated
 
 | Scenario                                      | Status     | Evidence or blocker                                                                                 |
 | --------------------------------------------- | ---------- | --------------------------------------------------------------------------------------------------- |
-| Installer metadata matches full Dev version   | PASS       | Clean NSIS installer reported `2.1.3-dev.999`.                                                      |
+| Installer metadata matches full Dev version   | PASS       | Installed Windows product metadata reports `2.1.3-dev.16`.                                          |
 | About dialog matches installed Dev version    | NOT TESTED | Backend/UI tests pass; packaged About screen still requires manual observation.                     |
 | Commit SHA matches source revision            | NOT TESTED | CI injection is configured; packaged About screen still requires comparison.                        |
 | Dev version ordering is monotonic             | PASS       | Workflow derives next-patch `dev.<run_number>` and cancels superseded same-ref builds.              |
