@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add traceable Dev build information, generated prerelease package metadata, SHA-256 files, and 30-day artifact retention
 - Add a feature-gated private Dev updater with OS-vault token storage, authenticated backend requests, strict prerelease ordering, separate signing trust, and explicit install approval
 - Add a protected manual workflow for immutable signed Windows Dev updates in the dedicated private distribution repository
+- Add actionable device notes with search, priorities, due dates, pinning, completion state, and secret-free backup/restore support
+- Add an offline release-notification center with exact-version, edition-isolated read state
+- Add a read-only NetBox inventory workspace with HTTPS device discovery, search, source verification, Quick Connect, and local SSH-session import
+- Store NetBox API tokens only in the edition-scoped operating-system vault while retaining non-secret source metadata in SQLite
 
 ### Changed
 
@@ -41,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep Dev update credentials out of frontend state, logs, SQLite, URLs, and binaries; reject missing authorization, Stable/RC versions, replay, downgrade, and mismatched install requests
 - Bound and validate private release metadata, require one manifest and Windows installer asset, and rewrite only the in-memory installer URL to the authenticated asset API
 - Reject publication when the signed updater artifact's trusted comment does not contain the exact manifest version
+- Restrict NetBox integrations to a fixed GET-only device endpoint with HTTPS enforcement, disabled redirects, bounded inputs and responses, redacted errors, and backend-only token handling
 
 ## [2.1.2] - 2026-12-01
 

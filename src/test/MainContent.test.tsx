@@ -26,6 +26,7 @@ const props = {
   onQuickConnect: vi.fn(),
   onImport: vi.fn(),
   onScpSession: vi.fn(),
+  onInventoryConnect: vi.fn(),
 };
 
 describe("MainContent", () => {

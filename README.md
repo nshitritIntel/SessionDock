@@ -46,6 +46,7 @@ The current public Actions channel is not confidential. Private owner-only distr
 - **Tunnels workspace** - Open the tunnel creator on a connected SSH pane, inspect every active local, remote, and dynamic forward, filter runtime endpoints, focus its owning pane, and stop it from one operational table.
 - **Hostname and IP support** - Resolves DNS names, tries all resolved addresses, and reports connection errors by stage.
 - **Quick Connect** - Open SSH, SCP, Telnet, Serial, BMC, or VNC without creating a saved session first. SSH and SCP can use a saved password credential or manually entered credentials.
+- **NetBox inventory** - Configure HTTPS NetBox sources, search normalized device metadata, open devices in Quick Connect, or import local manual-authentication SSH sessions without granting SessionDock write access to NetBox.
 - **BMC / KVM over IP** - Open iDRAC, iLO, XClarity, Supermicro IPMI, and other browser-based management consoles in restricted native child WebViews or the default browser.
 - **VNC remote desktop** - Open saved or quick VNC sessions in an integrated noVNC workspace through a tokenized loopback bridge, with RealVNC Viewer available as an external fallback.
 - **BMC diagnostics** - Test HTTP(S) reachability, latency, authentication responses, and optional Redfish discovery before connecting.
@@ -127,6 +128,14 @@ All tunnel listeners are restricted to `127.0.0.1`.
 
 Diagnostics use backend allowlisted commands; this workspace does not accept arbitrary commands.
 
+### NetBox inventory
+
+1. Open **Inventory**, add a source, and enter its HTTPS NetBox base URL and API token.
+2. Select the source to browse up to 200 visible devices or search using NetBox's global device search.
+3. Use **Connect** to open an unsaved SSH Quick Connect, or **Import** to create a local SSH session that still requires explicit authentication.
+
+SessionDock calls only NetBox's device-list endpoint with `GET`; it does not create, update, or delete NetBox objects. The token remains in the edition-scoped operating-system vault and never enters SQLite, exports, or logs. Source name, base URL, verification time, and an opaque vault reference are stored locally. See [NetBox Integration](docs/NETBOX_INTEGRATION.md) for permissions, certificate expectations, and current limitations.
+
 ### Secure vault commands
 
 1. Open a connected SSH terminal and select **Secure vault command** from its toolbar. Use the inline composer or open the full side panel.
@@ -169,6 +178,7 @@ The detached monitor worker starts with SessionDock, checks due work every secon
 - No telemetry, no analytics, no cloud backend
 - All data stays local on your device
 - Credential vault abstraction for Windows Credential Manager and macOS Keychain
+- NetBox access is HTTPS-only, redirect-free, GET-only, response-bounded, and backed by edition-isolated OS-vault tokens; imported sessions contain no NetBox credential
 - BMC remote pages receive no SessionDock capability or privileged IPC access; popup creation is denied and navigation is limited to HTTP(S)
 - Token-, ticket-, and session-bearing console URLs are available ephemerally but omitted from persistence and export
 - Embedded BMC certificate validation remains enabled; SessionDock never applies a global TLS bypass

@@ -1,0 +1,464 @@
+use std::time::Duration;
+
+use futures_util::StreamExt;
+use reqwest::header::{HeaderValue, ACCEPT, AUTHORIZATION};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use zeroize::Zeroizing;
+
+use crate::credential_vault::{self, CredentialVault};
+use crate::db::Database;
+use crate::error::AppError;
+use crate::providers::inventory::{self, InventoryDevice, InventoryProviderDescriptor};
+use crate::providers::netbox;
+
+const MAX_TOKEN_LENGTH: usize = 4096;
+const MAX_QUERY_LENGTH: usize = 200;
+const MAX_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
+const DEVICE_LIMIT: usize = 200;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventorySource {
+    id: String,
+    provider_id: String,
+    name: String,
+    base_url: String,
+    token_configured: bool,
+    last_verified_at: Option<String>,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigureInventorySourceRequest {
+    id: Option<String>,
+    name: String,
+    base_url: String,
+    token: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryDevicePage {
+    devices: Vec<InventoryDevice>,
+    total: u64,
+    truncated: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventorySourceTestResult {
+    reachable: bool,
+    visible_device_count: u64,
+    verified_at: String,
+}
+
+struct StoredSource {
+    id: String,
+    base_url: String,
+    vault_reference: String,
+}
+
+#[tauri::command]
+pub fn get_inventory_providers() -> Vec<InventoryProviderDescriptor> {
+    inventory::providers().to_vec()
+}
+
+#[tauri::command]
+pub fn get_inventory_sources(db: State<'_, Database>) -> Result<Vec<InventorySource>, AppError> {
+    let conn = db.conn();
+    let mut statement = conn.prepare(
+        "SELECT id, provider_id, name, base_url, last_verified_at, created_at, updated_at, vault_reference
+         FROM inventory_sources ORDER BY name COLLATE NOCASE",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            InventorySource {
+                id: row.get(0)?,
+                provider_id: row.get(1)?,
+                name: row.get(2)?,
+                base_url: row.get(3)?,
+                token_configured: false,
+                last_verified_at: row.get(4)?,
+                created_at: row.get(5)?,
+                updated_at: row.get(6)?,
+            },
+            row.get::<_, String>(7)?,
+        ))
+    })?;
+    let vault = credential_vault::get_vault();
+    rows.map(|row| {
+        let (mut source, vault_reference) = row?;
+        source.token_configured = vault
+            .get_secret(&vault_reference)?
+            .map(Zeroizing::new)
+            .is_some();
+        Ok(source)
+    })
+    .collect()
+}
+
+#[tauri::command]
+pub fn configure_inventory_source(
+    db: State<'_, Database>,
+    request: ConfigureInventorySourceRequest,
+) -> Result<InventorySource, AppError> {
+    inventory::provider(netbox::PROVIDER_ID)?;
+    let name = validate_name(&request.name)?;
+    let base_url = netbox::normalize_base_url(&request.base_url)?;
+    let replacement_token = request.token.map(Zeroizing::new);
+    if let Some(token) = replacement_token.as_deref() {
+        validate_token(token)?;
+    }
+
+    let now = chrono::Utc::now().to_rfc3339();
+    if let Some(id) = request.id {
+        validate_uuid(&id, "inventory source ID")?;
+        let (vault_reference, created_at) = db
+            .conn()
+            .query_row(
+                "SELECT vault_reference, created_at FROM inventory_sources WHERE id = ?1 AND provider_id = 'netbox'",
+                rusqlite::params![id],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .map_err(|_| AppError::NotFound("Inventory source not found".into()))?;
+        let vault = credential_vault::get_vault();
+        let previous_token = vault.get_secret(&vault_reference)?.map(Zeroizing::new);
+        if let Some(token) = replacement_token.as_deref() {
+            vault.store_secret(&vault_reference, token)?;
+        }
+        let result = db.conn().execute(
+            "UPDATE inventory_sources SET name = ?1, base_url = ?2, updated_at = ?3 WHERE id = ?4",
+            rusqlite::params![name, base_url, now, id],
+        );
+        if let Err(error) = result {
+            if replacement_token.is_some() {
+                match previous_token.as_deref() {
+                    Some(token) => {
+                        let _ = vault.store_secret(&vault_reference, token);
+                    }
+                    None => {
+                        let _ = vault.delete_secret(&vault_reference);
+                    }
+                }
+            }
+            return Err(error.into());
+        }
+        return Ok(InventorySource {
+            id,
+            provider_id: netbox::PROVIDER_ID.into(),
+            name,
+            base_url,
+            token_configured: replacement_token.is_some() || previous_token.is_some(),
+            last_verified_at: None,
+            created_at,
+            updated_at: now,
+        });
+    }
+
+    let token = replacement_token.ok_or_else(|| {
+        AppError::Validation("A NetBox API token is required for a new source".into())
+    })?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let vault_reference = format!("inventory_netbox_{id}");
+    let vault = credential_vault::get_vault();
+    vault.store_secret(&vault_reference, token.as_str())?;
+    let result = db.conn().execute(
+        "INSERT INTO inventory_sources (id, provider_id, name, base_url, vault_reference, created_at, updated_at)
+         VALUES (?1, 'netbox', ?2, ?3, ?4, ?5, ?5)",
+        rusqlite::params![id, name, base_url, vault_reference, now],
+    );
+    if let Err(error) = result {
+        let _ = vault.delete_secret(&vault_reference);
+        return Err(error.into());
+    }
+    Ok(InventorySource {
+        id,
+        provider_id: netbox::PROVIDER_ID.into(),
+        name,
+        base_url,
+        token_configured: true,
+        last_verified_at: None,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
+pub fn delete_inventory_source(db: State<'_, Database>, id: String) -> Result<(), AppError> {
+    delete_inventory_source_with_vault(&db, &id, &credential_vault::get_vault())
+}
+
+fn delete_inventory_source_with_vault(
+    db: &Database,
+    id: &str,
+    vault: &impl CredentialVault,
+) -> Result<(), AppError> {
+    validate_uuid(id, "inventory source ID")?;
+    let vault_reference: String = db
+        .conn()
+        .query_row(
+            "SELECT vault_reference FROM inventory_sources WHERE id = ?1",
+            rusqlite::params![id],
+            |row| row.get(0),
+        )
+        .map_err(|_| AppError::NotFound("Inventory source not found".into()))?;
+    let previous_token = vault.get_secret(&vault_reference)?.map(Zeroizing::new);
+    vault.delete_secret(&vault_reference)?;
+    let result = db.conn().execute(
+        "DELETE FROM inventory_sources WHERE id = ?1",
+        rusqlite::params![id],
+    );
+    if let Err(error) = result {
+        if let Some(token) = previous_token.as_deref() {
+            if let Err(restore_error) = vault.store_secret(&vault_reference, token) {
+                log::warn!(
+                    "Could not restore an inventory credential after database deletion failed: {restore_error}"
+                );
+            }
+        }
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn test_inventory_source(
+    db: State<'_, Database>,
+    id: String,
+) -> Result<InventorySourceTestResult, AppError> {
+    let source = load_source(&db, &id)?;
+    let page = fetch_devices(&source, None, 1).await?;
+    let verified_at = chrono::Utc::now().to_rfc3339();
+    db.conn().execute(
+        "UPDATE inventory_sources SET last_verified_at = ?1, updated_at = ?1 WHERE id = ?2",
+        rusqlite::params![verified_at, source.id],
+    )?;
+    Ok(InventorySourceTestResult {
+        reachable: true,
+        visible_device_count: page.total,
+        verified_at,
+    })
+}
+
+#[tauri::command]
+pub async fn get_inventory_devices(
+    db: State<'_, Database>,
+    source_id: String,
+    query: Option<String>,
+) -> Result<InventoryDevicePage, AppError> {
+    let query = validate_query(query.as_deref())?;
+    let source = load_source(&db, &source_id)?;
+    let page = fetch_devices(&source, query.as_deref(), DEVICE_LIMIT).await?;
+    Ok(InventoryDevicePage {
+        devices: page.devices,
+        total: page.total,
+        truncated: page.truncated,
+    })
+}
+
+fn load_source(db: &Database, id: &str) -> Result<StoredSource, AppError> {
+    validate_uuid(id, "inventory source ID")?;
+    db.conn()
+        .query_row(
+            "SELECT id, base_url, vault_reference FROM inventory_sources WHERE id = ?1 AND provider_id = 'netbox'",
+            rusqlite::params![id],
+            |row| {
+                Ok(StoredSource {
+                    id: row.get(0)?,
+                    base_url: row.get(1)?,
+                    vault_reference: row.get(2)?,
+                })
+            },
+        )
+        .map_err(|_| AppError::NotFound("Inventory source not found".into()))
+}
+
+async fn fetch_devices(
+    source: &StoredSource,
+    query: Option<&str>,
+    limit: usize,
+) -> Result<netbox::NetBoxDevicePage, AppError> {
+    let token = credential_vault::get_vault()
+        .get_secret(&source.vault_reference)?
+        .map(Zeroizing::new)
+        .ok_or_else(|| AppError::CredentialVault("NetBox token is unavailable".into()))?;
+    validate_token(token.as_str())?;
+    let mut authorization = HeaderValue::from_str(&format!("Token {}", token.as_str()))
+        .map_err(|_| AppError::Validation("Stored NetBox token is invalid".into()))?;
+    authorization.set_sensitive(true);
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(30))
+        .user_agent("SessionDock/NetBox")
+        .build()
+        .map_err(|_| AppError::Generic("NetBox client initialization failed".into()))?;
+    let endpoint = netbox::devices_endpoint(&source.base_url, query, limit)?;
+    let response = client
+        .get(endpoint)
+        .header(AUTHORIZATION, authorization)
+        .header(ACCEPT, "application/json")
+        .send()
+        .await
+        .map_err(|_| AppError::Generic("NetBox connection failed".into()))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AppError::Generic(format!(
+            "NetBox request failed with HTTP {status}"
+        )));
+    }
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(AppError::Validation(
+            "NetBox device response is too large".into(),
+        ));
+    }
+    let mut body = Vec::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|_| AppError::Generic("NetBox response read failed".into()))?;
+        if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(AppError::Validation(
+                "NetBox device response is too large".into(),
+            ));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    netbox::parse_devices(&body, limit)
+}
+
+fn validate_uuid(value: &str, label: &str) -> Result<(), AppError> {
+    uuid::Uuid::parse_str(value)
+        .map(|_| ())
+        .map_err(|_| AppError::Validation(format!("Invalid {label}")))
+}
+
+fn validate_name(value: &str) -> Result<String, AppError> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > 120 || value.contains('\0') {
+        return Err(AppError::Validation(
+            "Inventory source name must contain 1 to 120 characters".into(),
+        ));
+    }
+    Ok(value.to_string())
+}
+
+fn validate_token(value: &str) -> Result<(), AppError> {
+    if value.len() < 20
+        || value.len() > MAX_TOKEN_LENGTH
+        || value.chars().any(|character| character.is_control())
+    {
+        return Err(AppError::Validation("NetBox API token is invalid".into()));
+    }
+    Ok(())
+}
+
+fn validate_query(value: Option<&str>) -> Result<Option<String>, AppError> {
+    let value = value.map(str::trim).filter(|value| !value.is_empty());
+    if value.is_some_and(|value| {
+        value.chars().count() > MAX_QUERY_LENGTH || value.chars().any(char::is_control)
+    }) {
+        return Err(AppError::Validation(format!(
+            "Inventory search must contain at most {MAX_QUERY_LENGTH} characters"
+        )));
+    }
+    Ok(value.map(str::to_string))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, fs, sync::Mutex};
+
+    use crate::{credential_vault::CredentialVault, db::Database, error::AppError};
+
+    use super::{
+        delete_inventory_source_with_vault, validate_name, validate_query, validate_token,
+    };
+
+    #[derive(Default)]
+    struct TestVault {
+        secrets: Mutex<HashMap<String, String>>,
+    }
+
+    impl CredentialVault for TestVault {
+        fn store_secret(&self, key: &str, value: &str) -> Result<(), AppError> {
+            self.secrets
+                .lock()
+                .unwrap()
+                .insert(key.to_string(), value.to_string());
+            Ok(())
+        }
+
+        fn get_secret(&self, key: &str) -> Result<Option<String>, AppError> {
+            Ok(self.secrets.lock().unwrap().get(key).cloned())
+        }
+
+        fn delete_secret(&self, key: &str) -> Result<(), AppError> {
+            self.secrets.lock().unwrap().remove(key);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn bounds_inventory_configuration_and_search_inputs() {
+        assert_eq!(validate_name(" Lab NetBox ").unwrap(), "Lab NetBox");
+        assert!(validate_name(" ").is_err());
+        assert!(validate_name(&"n".repeat(121)).is_err());
+        assert!(validate_token("0123456789012345678901234567890123456789").is_ok());
+        assert!(validate_token("short").is_err());
+        assert!(validate_token("01234567890123456789\n").is_err());
+        assert_eq!(
+            validate_query(Some(" leaf ")).unwrap().as_deref(),
+            Some("leaf")
+        );
+        assert!(validate_query(Some(&"q".repeat(201))).is_err());
+    }
+
+    #[test]
+    fn restores_inventory_token_when_database_deletion_fails() {
+        let path = std::env::temp_dir().join(format!(
+            "sessiondock-inventory-delete-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let db = Database::new(&path).unwrap();
+        let source_id = uuid::Uuid::new_v4().to_string();
+        let vault_reference = format!("inventory_netbox_{source_id}");
+        db.conn()
+            .execute(
+                "INSERT INTO inventory_sources (id, provider_id, name, base_url, vault_reference, created_at, updated_at) VALUES (?1, 'netbox', 'Lab', 'https://netbox.example.test/', ?2, datetime('now'), datetime('now'))",
+                rusqlite::params![source_id, vault_reference],
+            )
+            .unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER reject_inventory_delete BEFORE DELETE ON inventory_sources BEGIN SELECT RAISE(FAIL, 'blocked'); END;",
+            )
+            .unwrap();
+        let vault = TestVault::default();
+        vault
+            .store_secret(&vault_reference, "0123456789012345678901234567890123456789")
+            .unwrap();
+
+        assert!(delete_inventory_source_with_vault(&db, &source_id, &vault).is_err());
+        assert!(vault.get_secret(&vault_reference).unwrap().is_some());
+        assert_eq!(
+            db.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM inventory_sources WHERE id = ?1",
+                    rusqlite::params![source_id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap(),
+            1
+        );
+
+        drop(db);
+        let _ = fs::remove_file(path);
+    }
+}

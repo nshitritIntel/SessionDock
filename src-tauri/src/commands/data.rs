@@ -217,6 +217,11 @@ pub fn reset_application_data(db: State<'_, Database>) -> Result<(), AppError> {
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
+    let inventory_vault_references: Vec<String> = {
+        let mut statement = transaction.prepare("SELECT vault_reference FROM inventory_sources")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
 
     transaction.execute("DELETE FROM recently_closed_tabs", [])?;
     transaction.execute("DELETE FROM session_tags", [])?;
@@ -225,6 +230,7 @@ pub fn reset_application_data(db: State<'_, Database>) -> Result<(), AppError> {
     transaction.execute("DELETE FROM folders", [])?;
     transaction.execute("DELETE FROM tags", [])?;
     transaction.execute("DELETE FROM credential_profiles", [])?;
+    transaction.execute("DELETE FROM inventory_sources", [])?;
     transaction.execute("DELETE FROM known_hosts", [])?;
     transaction.execute("DELETE FROM command_snippets", [])?;
     transaction.execute("DELETE FROM application_settings", [])?;
@@ -232,6 +238,9 @@ pub fn reset_application_data(db: State<'_, Database>) -> Result<(), AppError> {
 
     let vault = credential_vault::get_vault();
     for reference in vault_references {
+        vault.delete_secret(&reference)?;
+    }
+    for reference in inventory_vault_references {
         vault.delete_secret(&reference)?;
     }
     Ok(())

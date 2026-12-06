@@ -30,6 +30,7 @@ import {
   Stethoscope,
   HeartPulse,
   StickyNote,
+  ServerCog,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -130,6 +131,7 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     { view: "diagnostics", icon: Stethoscope, label: t("sidebar.diagnostics") },
     { view: "networkHealth", icon: HeartPulse, label: t("sidebar.networkHealth") },
     { view: "notes", icon: StickyNote, label: t("sidebar.notes") },
+    { view: "inventory", icon: ServerCog, label: t("sidebar.inventory") },
   ];
   const activeConnectionCount = tabs.reduce((count, tab) => count + listTerminalPaneIds(tab.paneLayout ?? { type: "pane", id: tab.id }).length, 0);
 

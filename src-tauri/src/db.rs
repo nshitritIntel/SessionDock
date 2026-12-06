@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 15;
+const LATEST_SCHEMA_VERSION: i32 = 16;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -186,6 +186,14 @@ impl Database {
             )?;
         }
 
+        if current_version < 16 {
+            conn.execute_batch(include_str!("migrations/016_inventory_sources.sql"))?;
+            conn.execute(
+                "INSERT INTO schema_version (version) VALUES (?1)",
+                params![16],
+            )?;
+        }
+
         log::info!(
             "Database migrations complete. Version: {}",
             std::cmp::max(current_version, LATEST_SCHEMA_VERSION)
@@ -312,6 +320,69 @@ mod tests {
     use rusqlite::Connection;
 
     #[test]
+    fn migrates_v15_inventory_sources_without_exposing_tokens() {
+        let path = std::env::temp_dir().join(format!(
+            "sessiondock-inventory-source-migration-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("migrations/001_initial.sql"))
+            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')));
+             INSERT INTO schema_version(version) VALUES (15);
+             INSERT INTO sessions (id, name, host, port, protocol, authentication_method, created_at, updated_at)
+             VALUES ('session-1', 'Existing server', '192.0.2.20', 22, 'ssh', 'password', datetime('now'), datetime('now'));",
+        )
+        .unwrap();
+        drop(conn);
+
+        {
+            let db = Database::new(&path).unwrap();
+            let conn = db.conn();
+            assert_eq!(
+                conn.query_row(
+                    "SELECT name FROM sessions WHERE id = 'session-1'",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+                "Existing server"
+            );
+            conn.execute(
+                "INSERT INTO inventory_sources (id, provider_id, name, base_url, vault_reference, created_at, updated_at)
+                 VALUES ('source-1', 'netbox', 'Lab NetBox', 'https://netbox.example.test/', 'inventory_source_1', datetime('now'), datetime('now'))",
+                [],
+            )
+            .unwrap();
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM inventory_sources", [], |row| row
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            assert!(conn.execute(
+                "INSERT INTO inventory_sources (id, provider_id, name, base_url, vault_reference, created_at, updated_at)
+                 VALUES ('source-2', 'unsupported', 'Other', 'https://example.test/', 'inventory_source_2', datetime('now'), datetime('now'))",
+                [],
+            ).is_err());
+        }
+
+        let reopened = Database::new(&path).unwrap();
+        assert_eq!(
+            reopened
+                .conn()
+                .query_row("SELECT MAX(version) FROM schema_version", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            i64::from(LATEST_SCHEMA_VERSION)
+        );
+        drop(reopened);
+        let _ = std::fs::remove_file(migration_backup_path(&path, 15, LATEST_SCHEMA_VERSION));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn migrates_v14_device_notes_with_fts_and_cascade_idempotently() {
         let path = std::env::temp_dir().join(format!(
             "sessiondock-device-notes-migration-{}.db",
@@ -393,7 +464,7 @@ mod tests {
                 .query_row("SELECT MAX(version) FROM schema_version", [], |row| row
                     .get::<_, i64>(0))
                 .unwrap(),
-            15
+            i64::from(LATEST_SCHEMA_VERSION)
         );
         drop(reopened);
         let _ = std::fs::remove_file(migration_backup_path(&path, 14, LATEST_SCHEMA_VERSION));

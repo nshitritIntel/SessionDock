@@ -1,0 +1,46 @@
+# NetBox Integration
+
+SessionDock's NetBox integration is a read-only inventory browser. It discovers device metadata for Quick Connect and local session creation without changing NetBox.
+
+## Configure a source
+
+1. In NetBox, create a dedicated user or service identity for SessionDock.
+2. Grant only the object permissions needed to view the devices and related metadata that the identity should expose. Do not grant add, change, or delete permissions.
+3. Create an API token for that identity.
+4. In SessionDock Dev, open **Inventory**, select **Add source**, and enter a name, the HTTPS NetBox base URL, and the token.
+5. Use **Test** to verify connectivity and token visibility before browsing devices.
+
+Use the base URL at which NetBox is hosted, including any deployment subpath. SessionDock rejects HTTP URLs, embedded credentials, query strings, and fragments. Redirects are not followed, so configure the final canonical HTTPS URL. The server certificate must validate normally; SessionDock provides no TLS bypass.
+
+## Security boundary
+
+The React UI holds a newly entered token only while the source form is open and sends it through a narrow Tauri command. Rust validates the token and stores it in the edition-scoped operating-system credential vault. SQLite stores only non-secret source metadata and an opaque vault reference.
+
+SessionDock:
+
+- sends the token only in a sensitive `Authorization` header;
+- performs only `GET` requests to `api/dcim/devices/`;
+- disables redirects;
+- uses connection and request timeouts;
+- rejects responses larger than 5 MiB;
+- does not include tokens or response bodies in user-visible errors;
+- removes the vault token when its source is deleted;
+- excludes NetBox tokens and source credentials from normal exports.
+
+Stable and Dev use separate credential-vault namespaces. Configure disposable Development credentials in SessionDock Dev rather than copying Stable application data.
+
+## Device actions
+
+**Connect** opens SSH Quick Connect with the device's normalized primary address, port 22, and no saved session or credential.
+
+**Import** creates a local SSH session with manual authentication. It copies normalized, non-secret metadata such as name, address, vendor, model, device type, site/rack description, and tags. It does not write to NetBox or import the NetBox API token into the session.
+
+## Current limitations
+
+- NetBox is the only inventory provider currently available.
+- Each browse or search request returns at most 200 devices. Additional pagination is not yet available.
+- Device discovery uses NetBox's global `q` search parameter and the fixed device-list endpoint.
+- Primary IP prefix lengths are removed before Quick Connect or import.
+- NetBox custom fields are intentionally not exposed.
+- Imported sessions default to SSH on port 22 and manual authentication; adjust the local session afterward when required.
+- NetBox webhooks, writeback, synchronization jobs, background polling, and automatic session updates are not supported.

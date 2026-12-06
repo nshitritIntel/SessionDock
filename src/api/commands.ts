@@ -85,6 +85,84 @@ export async function searchDeviceNotes(query: string, sessionId?: string): Prom
   return nativeInvoke("search_device_notes", { query, sessionId });
 }
 
+// --- Inventory providers ---
+
+export interface InventoryProviderDescriptor {
+  id: string;
+  name: string;
+  version: string;
+  readOnly: boolean;
+  capabilities: Array<"list_devices" | "search_devices">;
+}
+
+export interface InventorySource {
+  id: string;
+  providerId: "netbox";
+  name: string;
+  baseUrl: string;
+  tokenConfigured: boolean;
+  lastVerifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InventoryDevice {
+  providerId: "netbox";
+  externalId: string;
+  name: string;
+  host?: string;
+  status?: string;
+  role?: string;
+  deviceType?: string;
+  vendor?: string;
+  model?: string;
+  serial?: string;
+  site?: string;
+  location?: string;
+  rack?: string;
+  rackPosition?: number;
+  tags: string[];
+}
+
+export interface InventoryDevicePage {
+  devices: InventoryDevice[];
+  total: number;
+  truncated: boolean;
+}
+
+export async function getInventoryProviders(): Promise<InventoryProviderDescriptor[]> {
+  return nativeInvoke("get_inventory_providers");
+}
+
+export async function getInventorySources(): Promise<InventorySource[]> {
+  return nativeInvoke("get_inventory_sources");
+}
+
+export async function configureInventorySource(request: {
+  id?: string;
+  name: string;
+  baseUrl: string;
+  token?: string;
+}): Promise<InventorySource> {
+  return nativeInvoke("configure_inventory_source", { request });
+}
+
+export async function deleteInventorySource(id: string): Promise<void> {
+  return nativeInvoke("delete_inventory_source", { id });
+}
+
+export async function testInventorySource(id: string): Promise<{
+  reachable: boolean;
+  visibleDeviceCount: number;
+  verifiedAt: string;
+}> {
+  return nativeInvoke("test_inventory_source", { id });
+}
+
+export async function getInventoryDevices(sourceId: string, query?: string): Promise<InventoryDevicePage> {
+  return nativeInvoke("get_inventory_devices", { sourceId, query });
+}
+
 // --- Folders ---
 
 export async function createFolder(request: CreateFolderRequest): Promise<Folder> {

@@ -11,7 +11,7 @@ import { useAppStore } from "./stores/appStore";
 import { useSessionStore } from "./stores/sessionStore";
 import { useToastStore } from "./stores/toastStore";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { createDeviceNote, createFolder, createSession, getCredentialProfiles, getFolders, getSessionGroups, getSessions, updateDeviceNote, updateSession } from "./api/commands";
+import { createDeviceNote, createFolder, createSession, getCredentialProfiles, getFolders, getSessionGroups, getSessions, updateDeviceNote, updateSession, type InventoryDevice } from "./api/commands";
 import { importFolderHierarchy, parseCsvImportData, parseJsonImport } from "./utils/importExport";
 import type { CreateSessionRequest, CreateFolderRequest, Session } from "./types";
 import { safePersistedBmcUrl } from "./utils/bmcUrl";
@@ -81,6 +81,12 @@ function App() {
       transfer_mode: "scp",
       saveAsSession: false,
     });
+    setQuickConnectOpen(true);
+  };
+
+  const openInventoryConnect = (device: InventoryDevice) => {
+    if (!device.host) return;
+    setQuickConnectInitial({ host: device.host, port: 22, protocol: "ssh", saveAsSession: false });
     setQuickConnectOpen(true);
   };
 
@@ -345,6 +351,7 @@ function App() {
         onNewFolder={() => setFolderFormOpen(true)}
         onQuickConnect={openQuickConnect}
         onScpSession={openScpConnect}
+        onInventoryConnect={openInventoryConnect}
         onImport={handleImport}
       />
 
