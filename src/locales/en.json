@@ -110,6 +110,12 @@
       "fixed": "Fixed"
     },
     "entries": {
+      "stable213": {
+        "inventory": "Browse and search read-only NetBox Inventory over HTTPS, test your source, and connect or import an SSH profile. Legacy and v2 tokens stay in the OS vault; connection errors distinguish recognized token and permission problems.",
+        "targets": "Use Inventory devices in Notes, Diagnostics, Transfers, and Tunnels without importing them. For unattended Network Health monitoring, import an SSH profile and configure non-interactive authentication. Open note priorities have labeled colors: low gray, normal blue, high red, and critical purple.",
+        "center": "Read What's New offline from the release bell. The unread indicator clears when you read this version's notes.",
+        "recent": "Recent remembers opened saved and Inventory sessions across restarts. Discovered devices stay out of Unfiled unless you import a profile."
+      },
       "dev213": {
         "netbox": "NetBox Inventory: search devices and connect over SSH without changing NetBox.",
         "paste": "Terminal paste shortcuts now produce exactly one paste operation.",

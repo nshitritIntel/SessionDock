@@ -1,8 +1,11 @@
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 const STABLE_UPDATE_ENDPOINT: &str =
     "https://github.com/nshitritIntel/SessionDock/releases/latest/download/latest.json";
+#[cfg(any(target_os = "windows", test))]
 const DEV_UPDATE_ENDPOINT: &str =
     "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
 
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 fn update_endpoint() -> Option<&'static str> {
     if cfg!(feature = "dev-updater") {
         Some(DEV_UPDATE_ENDPOINT)
@@ -13,20 +16,104 @@ fn update_endpoint() -> Option<&'static str> {
     }
 }
 
-pub fn configure() {
-    if cfg!(feature = "dev-edition") {
-        return;
-    }
+#[cfg(any(not(feature = "dev-edition"), test))]
+async fn stable_update_proxy() -> Option<String> {
     #[cfg(target_os = "windows")]
-    if let Some(endpoint) = update_endpoint() {
-        if std::env::var_os("HTTPS_PROXY").is_none() && std::env::var_os("https_proxy").is_none() {
-            if let Some(proxy) = windows::resolve(endpoint) {
-                std::env::set_var("HTTPS_PROXY", &proxy);
-                std::env::set_var("HTTP_PROXY", &proxy);
-                log::info!("Using Windows system proxy for update checks");
-            }
-        }
+    if !cfg!(feature = "dev-edition")
+        && ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]
+            .iter()
+            .all(|name| std::env::var_os(name).is_none())
+        && !feed_bypasses_proxy(&std::env::var("NO_PROXY").unwrap_or_default())
+    {
+        return tauri::async_runtime::spawn_blocking(|| {
+            let proxy = windows::resolve(update_endpoint()?)?;
+            proxy_origin(&proxy)
+        })
+        .await
+        .ok()
+        .flatten();
     }
+    None
+}
+
+#[tauri::command]
+pub async fn check_stable_update(
+    webview: tauri::Webview,
+) -> Result<Option<serde_json::Value>, String> {
+    if webview.label() != "main" {
+        return Err("Stable update checks require the main window".into());
+    }
+    #[cfg(feature = "dev-edition")]
+    return Err("Stable updater is disabled in Dev".into());
+    #[cfg(not(feature = "dev-edition"))]
+    {
+        use tauri::Manager;
+        use tauri_plugin_updater::UpdaterExt;
+
+        let mut builder = webview
+            .updater_builder()
+            .timeout(std::time::Duration::from_secs(30));
+        if let Some(origin) = stable_update_proxy().await {
+            let proxy = request_proxy(&origin, reqwest::NoProxy::from_env())
+                .map_err(|_| "Invalid updater proxy")?;
+            builder = builder.configure_client(move |client| client.proxy(proxy.clone()));
+        }
+        let updater = builder
+            .build()
+            .map_err(|_| "Stable updater initialization failed")?;
+        Ok(updater
+            .check()
+            .await
+            .map_err(|_| "Stable update check failed")?
+            .map(|update| {
+                let mut metadata = serde_json::json!({
+                    "currentVersion": update.current_version, "version": update.version,
+                    "body": update.body, "rawJson": update.raw_json,
+                });
+                metadata["rid"] = webview.resources_table().add(update).into();
+                metadata
+            }))
+    }
+}
+
+#[cfg(any(not(feature = "dev-edition"), test))]
+fn request_proxy(
+    origin: &str,
+    exclusions: Option<reqwest::NoProxy>,
+) -> reqwest::Result<reqwest::Proxy> {
+    Ok(reqwest::Proxy::https(origin)?.no_proxy(exclusions))
+}
+
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
+fn feed_bypasses_proxy(exclusions: &str) -> bool {
+    let endpoint = tauri::Url::parse(STABLE_UPDATE_ENDPOINT).expect("static Stable feed URL");
+    let host = endpoint.host_str().expect("Stable feed host");
+    exclusions.split(',').any(|entry| {
+        let entry = entry.trim().to_ascii_lowercase();
+        if entry == "*" {
+            return true;
+        }
+        let domain = entry.strip_suffix(":443").unwrap_or(&entry);
+        let domain = domain.trim_start_matches("*.").trim_start_matches('.');
+        !domain.is_empty()
+            && (host == domain
+                || host
+                    .strip_suffix(domain)
+                    .is_some_and(|prefix| prefix.ends_with('.')))
+    })
+}
+
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
+fn proxy_origin(value: &str) -> Option<String> {
+    let url = tauri::Url::parse(value).ok()?;
+    (matches!(url.scheme(), "https" | "http")
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then(|| url.origin().ascii_serialization())
 }
 
 #[cfg(all(target_os = "windows", feature = "dev-updater"))]
@@ -179,13 +266,74 @@ mod windows {
 mod tests {
     use super::{select_proxy, update_endpoint};
 
-    #[cfg(feature = "dev-edition")]
+    #[tokio::test]
+    async fn updater_routes_feed_and_excluded_asset_separately() {
+        use std::time::Duration;
+        use tokio::net::TcpListener;
+
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asset = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asset_url = format!("https://{}/installer", asset.local_addr().unwrap());
+        let client = reqwest::Client::builder()
+            .proxy(
+                super::request_proxy(
+                    &format!("http://{}", proxy.local_addr().unwrap()),
+                    reqwest::NoProxy::from_string("127.0.0.1"),
+                )
+                .unwrap(),
+            )
+            .build()
+            .unwrap();
+        for (url, listener) in [
+            ("https://feed.invalid/manifest", &proxy),
+            (asset_url.as_str(), &asset),
+        ] {
+            let request = client.get(url);
+            let task = tokio::spawn(async move { request.send().await });
+            let _connection = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            task.abort();
+        }
+    }
+
     #[test]
-    fn dev_startup_preserves_process_proxy_settings() {
-        let settings = || ["HTTP_PROXY", "HTTPS_PROXY"].map(std::env::var_os);
+    fn only_feed_exclusions_suppress_stable_discovery() {
+        for excluded in ["*", "localhost, GITHUB.COM", ".github.com:443"] {
+            assert!(super::feed_bypasses_proxy(excluded));
+        }
+        for unrelated in ["", "localhost,127.0.0.1", "hub.com", "github.com:80"] {
+            assert!(!super::feed_bypasses_proxy(unrelated));
+        }
+    }
+
+    #[tokio::test]
+    async fn stable_lookup_preserves_process_proxy_settings() {
+        let settings =
+            || ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"].map(std::env::var_os);
         let before = settings();
-        super::configure();
+        let proxy = super::stable_update_proxy().await;
         assert_eq!(before, settings());
+        if cfg!(feature = "dev-edition") || before[..3].iter().any(Option::is_some) {
+            assert_eq!(proxy, None);
+        }
+    }
+
+    #[test]
+    fn exposes_only_a_plain_proxy_origin() {
+        assert_eq!(
+            super::proxy_origin("http://proxy:8080").as_deref(),
+            Some("http://proxy:8080")
+        );
+        for rejected in [
+            "http://user:pass@proxy",
+            "https://proxy/path",
+            "https://proxy/?key=value",
+            "file:///tmp",
+        ] {
+            assert_eq!(super::proxy_origin(rejected), None);
+        }
     }
 
     #[cfg(feature = "dev-updater")]

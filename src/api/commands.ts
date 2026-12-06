@@ -289,6 +289,10 @@ export async function stopVncProxy(id: string): Promise<void> {
   return nativeInvoke("stop_vnc_proxy", { id });
 }
 
+export async function getStableUpdateMetadata(): Promise<ConstructorParameters<typeof import("@tauri-apps/plugin-updater").Update>[0] | null> {
+  return nativeInvoke("check_stable_update");
+}
+
 export async function stopMonitorWorkerForUpdate(): Promise<void> {
   return nativeInvoke("stop_monitor_worker_for_update");
 }

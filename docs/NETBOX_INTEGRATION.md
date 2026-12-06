@@ -7,7 +7,7 @@ SessionDock's NetBox integration is a read-only inventory browser. It discovers 
 1. In NetBox, create a dedicated user or service identity for SessionDock.
 2. Grant only the object permissions needed to view the devices and related metadata that the identity should expose. Do not grant add, change, or delete permissions.
 3. Create an API token for that identity.
-4. In SessionDock Dev, open **Inventory**, select **Add source**, and enter a name, the HTTPS NetBox base URL, and the token.
+4. In SessionDock, open **Inventory**, select **Add source**, and enter a name, the HTTPS NetBox base URL, and the token. Stable and Dev sources are configured separately.
 5. Use **Test** to verify connectivity and token visibility before browsing devices.
 
 Use the base URL at which NetBox is hosted, including any deployment subpath. SessionDock rejects HTTP URLs, embedded credentials, query strings, and fragments. Redirects are not followed, so configure the final canonical HTTPS URL. The server certificate must validate normally; SessionDock provides no TLS bypass.
@@ -46,7 +46,7 @@ Stable and Dev use separate credential-vault namespaces. Configure disposable De
 
 Discovered devices do not appear in the sidebar's **Unfiled** section. Use **Import** only when you want a saved session to organize in folders.
 
-Dev loads the first page of each configured source at startup. Inventory searches add further results to a local device catalog. Cached targets are identified by source and NetBox device ID, not by address. They are available to Device Notes and session-based tools without importing them. Diagnostics, transfers, and tunnels still require a live authenticated SSH connection. Devices without a primary IP can have notes but cannot connect.
+Stable and Dev load the first page of each configured source at startup. Inventory searches add further results to a local device catalog. Cached targets are identified by source and NetBox device ID, not by address. Device Notes do not require an import. Diagnostics, transfers, and tunnels require a live authenticated SSH connection. For unattended Network Health monitoring, import a saved SSH profile and configure non-interactive authentication. Devices without a primary IP can have notes but cannot connect.
 
 Inventory shows the priority of open notes: low (gray), normal (blue), high (red), and critical (purple). Recent records opened saved and Inventory sessions, including after a restart. Ordinary session exports omit unimported Inventory targets and their notes. Removing a source removes its cached devices, notes, and history, but not explicitly imported profiles. Add a new source to change NetBox instances.
 

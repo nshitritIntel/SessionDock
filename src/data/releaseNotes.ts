@@ -13,6 +13,23 @@ export interface BundledReleaseNote {
 
 export const bundledReleaseNotes: BundledReleaseNote[] = [
   {
+    id: "2.1.3",
+    versionPrefix: "2.1.3",
+    edition: "stable",
+    publishedAt: "2026-12-06",
+    sections: [
+      { titleKey: "releaseNotes.sections.new", itemKeys: [
+        "releaseNotes.entries.dev213.quickConnect", "releaseNotes.entries.dev213.deviceNotes",
+        "releaseNotes.entries.stable213.inventory", "releaseNotes.entries.stable213.targets",
+        "releaseNotes.entries.stable213.center",
+      ] },
+      { titleKey: "releaseNotes.sections.fixed", itemKeys: [
+        "releaseNotes.entries.dev213.paste", "releaseNotes.entries.dev213.sshResolution",
+        "releaseNotes.entries.stable213.recent",
+      ] },
+    ],
+  },
+  {
     id: "2.1.3-dev",
     versionPrefix: "2.1.3-dev",
     edition: "dev",
@@ -57,7 +74,7 @@ export function releaseNoteForVersion(
   return bundledReleaseNotes.find(
     (release) =>
       (release.edition === "all" || release.edition === edition)
-      && version.startsWith(release.versionPrefix),
+      && (version === release.versionPrefix || (edition === "dev" && version.startsWith(`${release.versionPrefix}.`))),
   );
 }
 

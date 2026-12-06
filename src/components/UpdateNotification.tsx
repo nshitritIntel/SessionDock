@@ -1,11 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { Update } from "@tauri-apps/plugin-updater";
 import { Download, X, RefreshCw, AlertTriangle } from "lucide-react";
 import { useAppStore } from "../stores/appStore";
 import { useAppVersion } from "../hooks/useAppVersion";
+import { getStableUpdateMetadata } from "../api/commands";
 import { installUpdate, type UpdateInstallPhase } from "../utils/installUpdate";
 
-const UPDATE_CHECK_TIMEOUT_MS = 30_000;
+async function checkStableUpdate() {
+  const metadata = await getStableUpdateMetadata();
+  return metadata ? new Update(metadata) : null;
+}
 
 export function UpdateNotification() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -25,7 +29,7 @@ export function UpdateNotification() {
 
   const checkForUpdate = useCallback(async () => {
     try {
-      const update = await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
+      const update = await checkStableUpdate();
       if (update) {
         await updateRef.current?.close().catch(() => undefined);
         updateRef.current = update;
@@ -68,7 +72,7 @@ export function UpdateNotification() {
     setProgress(0);
     setDownloadStarted(false);
     try {
-      const update = updateRef.current ?? await check({ timeout: UPDATE_CHECK_TIMEOUT_MS });
+      const update = updateRef.current ?? await checkStableUpdate();
       if (!update) {
         setUpdateAvailable(false);
         setInstallPhase(null);

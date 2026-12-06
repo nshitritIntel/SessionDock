@@ -63,8 +63,6 @@ use terminal::{NativeSshManager, SerialManager, TelnetManager};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    updater_proxy::configure();
-
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
@@ -241,6 +239,7 @@ pub fn run() {
             commands::vnc::get_vnc_proxy_diagnostics,
             commands::vnc::stop_vnc_proxy,
             stop_monitor_worker_for_update,
+            updater_proxy::check_stable_update,
             restart_monitor_worker_after_update_failure,
         ])
         .run(tauri::generate_context!())
