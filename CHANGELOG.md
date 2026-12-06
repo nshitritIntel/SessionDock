@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Distinguish rejected NetBox credentials from missing device-view permission using a redacted read-only authentication check
 - Authenticate NetBox v2 `nbt_` API tokens with the required bearer scheme while preserving legacy token support
 - Resolve Windows PAC/WPAD proxy settings for updater-enabled Dev builds before contacting the private GitHub release API
 - Validate monitor worker startup and update shutdown against the current edition's isolated application data directory

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use reqwest::header::{HeaderValue, ACCEPT, AUTHORIZATION};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use zeroize::Zeroizing;
@@ -304,6 +305,11 @@ async fn fetch_devices(
         .await
         .map_err(|_| AppError::Generic("NetBox connection failed".into()))?;
     let status = response.status();
+    if status == StatusCode::FORBIDDEN {
+        let authentication_status =
+            check_netbox_authentication(&client, source, token.as_str()).await;
+        return Err(netbox_forbidden_error(authentication_status));
+    }
     if !status.is_success() {
         return Err(AppError::Generic(format!(
             "NetBox request failed with HTTP {status}"
@@ -329,6 +335,36 @@ async fn fetch_devices(
         body.extend_from_slice(&chunk);
     }
     netbox::parse_devices(&body, limit)
+}
+
+async fn check_netbox_authentication(
+    client: &reqwest::Client,
+    source: &StoredSource,
+    token: &str,
+) -> Option<StatusCode> {
+    let endpoint = netbox::status_endpoint(&source.base_url).ok()?;
+    let authorization = authorization_header(token).ok()?;
+    client
+        .get(endpoint)
+        .header(AUTHORIZATION, authorization)
+        .header(ACCEPT, "application/json")
+        .send()
+        .await
+        .ok()
+        .map(|response| response.status())
+}
+
+fn netbox_forbidden_error(authentication_status: Option<StatusCode>) -> AppError {
+    let message = match authentication_status {
+        Some(status) if status.is_success() => {
+            "NetBox authenticated the token but denied device access; grant dcim.view_device and check its object constraints"
+        }
+        Some(StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED) => {
+            "NetBox rejected the API token; check that it is enabled, unexpired, and permitted from this client IP"
+        }
+        _ => "NetBox denied device access with HTTP 403 Forbidden",
+    };
+    AppError::Generic(message.into())
 }
 
 fn validate_uuid(value: &str, label: &str) -> Result<(), AppError> {
@@ -388,8 +424,8 @@ mod tests {
     use crate::{credential_vault::CredentialVault, db::Database, error::AppError};
 
     use super::{
-        authorization_header, delete_inventory_source_with_vault, validate_name, validate_query,
-        validate_token,
+        authorization_header, delete_inventory_source_with_vault, netbox_forbidden_error,
+        validate_name, validate_query, validate_token,
     };
 
     #[derive(Default)]
@@ -446,6 +482,20 @@ mod tests {
             "Bearer nbt_0123456789.01234567890123456789"
         );
         assert!(version_two.is_sensitive());
+    }
+
+    #[test]
+    fn classifies_forbidden_netbox_responses_without_exposing_response_bodies() {
+        assert!(netbox_forbidden_error(Some(reqwest::StatusCode::OK))
+            .to_string()
+            .contains("dcim.view_device"));
+        assert!(netbox_forbidden_error(Some(reqwest::StatusCode::FORBIDDEN))
+            .to_string()
+            .contains("enabled, unexpired"));
+        assert_eq!(
+            netbox_forbidden_error(None).to_string(),
+            "NetBox denied device access with HTTP 403 Forbidden"
+        );
     }
 
     #[test]

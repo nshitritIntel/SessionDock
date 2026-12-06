@@ -14,6 +14,15 @@ Use the base URL at which NetBox is hosted, including any deployment subpath. Se
 
 Enter the raw token value without an authorization scheme. SessionDock uses NetBox's `Token` scheme for legacy v1 tokens and the `Bearer` scheme for v2 tokens whose value starts with `nbt_`.
 
+## Troubleshoot forbidden responses
+
+SessionDock performs a fixed read-only authentication check when NetBox denies the device-list request:
+
+- If NetBox authenticates the token but denies device access, grant the token's user or group an Object Permission with the **View** action for **DCIM > Device** (`dcim.view_device`). Ensure any permission constraints include the devices SessionDock should browse.
+- If NetBox rejects the token, verify that it is enabled, has not expired, and either has an empty **Allowed IPs** field or permits the client IP address NetBox sees through its proxy configuration.
+
+Do not grant add, change, or delete permissions. A write-disabled token is sufficient for SessionDock.
+
 ## Security boundary
 
 The React UI holds a newly entered token only while the source form is open and sends it through a narrow Tauri command. Rust validates the token and stores it in the edition-scoped operating-system credential vault. SQLite stores only non-secret source metadata and an opaque vault reference.
