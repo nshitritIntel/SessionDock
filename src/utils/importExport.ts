@@ -349,13 +349,46 @@ function parseCsvLine(line: string): string[] {
 export function parseJsonImport(json: string): SafeExportData | null {
   try {
     const data = JSON.parse(json);
-    if (data.application === "SessionDock" && data.version) {
+    if (data.application === "SessionDock" && data.version && Array.isArray(data.sessions)) {
+      if (data.device_notes !== undefined) {
+        if (!Array.isArray(data.device_notes)) return null;
+        const refs = new Set<string>();
+        for (const session of data.sessions) {
+          if (!session || typeof session !== "object") return null;
+          const ref = session.source_ref;
+          if (ref === undefined) continue;
+          if (typeof ref !== "string" || !ref.trim() || refs.has(ref)) return null;
+          refs.add(ref);
+        }
+        for (const note of data.device_notes) {
+            if (!note || !refs.has(note.session_ref) || typeof note.content !== "string") return null;
+            const content = trimNoteField(note.content);
+            if (!content || content.length > 20000 || /\p{Surrogate}/u.test(content) || Array.from(content).length > 10000 ||
+              typeof note.completed !== "boolean" || typeof note.pinned !== "boolean" ||
+              !["low", "normal", "high", "critical"].includes(note.priority)) return null;
+          if (note.due_date != null) {
+            if (typeof note.due_date !== "string") return null;
+            const date = trimNoteField(note.due_date);
+            if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+                new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date)) return null;
+          }
+        }
+      }
       return data as SafeExportData;
     }
     return null;
   } catch {
     return null;
   }
+}
+
+function trimNoteField(value: string): string {
+  const whitespace = /\p{White_Space}/u;
+  let start = 0;
+  let end = value.length;
+  while (start < end && whitespace.test(value[start])) start++;
+  while (end > start && whitespace.test(value[end - 1])) end--;
+  return value.slice(start, end);
 }
 
 /**
