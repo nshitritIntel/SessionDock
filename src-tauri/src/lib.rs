@@ -239,7 +239,7 @@ pub fn run() {
             commands::vnc::get_vnc_proxy_diagnostics,
             commands::vnc::stop_vnc_proxy,
             stop_monitor_worker_for_update,
-            updater_proxy::stable_update_proxy,
+            updater_proxy::check_stable_update,
             restart_monitor_worker_after_update_failure,
         ])
         .run(tauri::generate_context!())

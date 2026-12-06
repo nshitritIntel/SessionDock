@@ -1,16 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { Update } from "@tauri-apps/plugin-updater";
 import { Download, X, RefreshCw, AlertTriangle } from "lucide-react";
 import { useAppStore } from "../stores/appStore";
 import { useAppVersion } from "../hooks/useAppVersion";
-import { getStableUpdateProxy } from "../api/commands";
+import { getStableUpdateMetadata } from "../api/commands";
 import { installUpdate, type UpdateInstallPhase } from "../utils/installUpdate";
 
-const UPDATE_CHECK_TIMEOUT_MS = 30_000;
-
 async function checkStableUpdate() {
-  const proxy = await getStableUpdateProxy();
-  return check({ timeout: UPDATE_CHECK_TIMEOUT_MS, proxy: proxy ?? undefined });
+  const metadata = await getStableUpdateMetadata();
+  return metadata ? new Update(metadata) : null;
 }
 
 export function UpdateNotification() {

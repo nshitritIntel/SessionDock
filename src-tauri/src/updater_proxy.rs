@@ -1,11 +1,11 @@
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 const STABLE_UPDATE_ENDPOINT: &str =
     "https://github.com/nshitritIntel/SessionDock/releases/latest/download/latest.json";
 #[cfg(any(target_os = "windows", test))]
 const DEV_UPDATE_ENDPOINT: &str =
     "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 fn update_endpoint() -> Option<&'static str> {
     if cfg!(feature = "dev-updater") {
         Some(DEV_UPDATE_ENDPOINT)
@@ -16,8 +16,8 @@ fn update_endpoint() -> Option<&'static str> {
     }
 }
 
-#[tauri::command]
-pub async fn stable_update_proxy() -> Option<String> {
+#[cfg(any(not(feature = "dev-edition"), test))]
+async fn stable_update_proxy() -> Option<String> {
     #[cfg(target_os = "windows")]
     if !cfg!(feature = "dev-edition")
         && ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]
@@ -36,7 +36,55 @@ pub async fn stable_update_proxy() -> Option<String> {
     None
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[tauri::command]
+pub async fn check_stable_update(
+    webview: tauri::Webview,
+) -> Result<Option<serde_json::Value>, String> {
+    if webview.label() != "main" {
+        return Err("Stable update checks require the main window".into());
+    }
+    #[cfg(feature = "dev-edition")]
+    return Err("Stable updater is disabled in Dev".into());
+    #[cfg(not(feature = "dev-edition"))]
+    {
+        use tauri::Manager;
+        use tauri_plugin_updater::UpdaterExt;
+
+        let mut builder = webview
+            .updater_builder()
+            .timeout(std::time::Duration::from_secs(30));
+        if let Some(origin) = stable_update_proxy().await {
+            let proxy = request_proxy(&origin, reqwest::NoProxy::from_env())
+                .map_err(|_| "Invalid updater proxy")?;
+            builder = builder.configure_client(move |client| client.proxy(proxy.clone()));
+        }
+        let updater = builder
+            .build()
+            .map_err(|_| "Stable updater initialization failed")?;
+        Ok(updater
+            .check()
+            .await
+            .map_err(|_| "Stable update check failed")?
+            .map(|update| {
+                let mut metadata = serde_json::json!({
+                    "currentVersion": update.current_version, "version": update.version,
+                    "body": update.body, "rawJson": update.raw_json,
+                });
+                metadata["rid"] = webview.resources_table().add(update).into();
+                metadata
+            }))
+    }
+}
+
+#[cfg(any(not(feature = "dev-edition"), test))]
+fn request_proxy(
+    origin: &str,
+    exclusions: Option<reqwest::NoProxy>,
+) -> reqwest::Result<reqwest::Proxy> {
+    Ok(reqwest::Proxy::https(origin)?.no_proxy(exclusions))
+}
+
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 fn feed_bypasses_proxy(exclusions: &str) -> bool {
     let endpoint = tauri::Url::parse(STABLE_UPDATE_ENDPOINT).expect("static Stable feed URL");
     let host = endpoint.host_str().expect("Stable feed host");
@@ -55,7 +103,7 @@ fn feed_bypasses_proxy(exclusions: &str) -> bool {
     })
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(all(target_os = "windows", not(feature = "dev-edition")), test))]
 fn proxy_origin(value: &str) -> Option<String> {
     let url = tauri::Url::parse(value).ok()?;
     (matches!(url.scheme(), "https" | "http")
@@ -217,6 +265,38 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::{select_proxy, update_endpoint};
+
+    #[tokio::test]
+    async fn updater_routes_feed_and_excluded_asset_separately() {
+        use std::time::Duration;
+        use tokio::net::TcpListener;
+
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asset = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let asset_url = format!("https://{}/installer", asset.local_addr().unwrap());
+        let client = reqwest::Client::builder()
+            .proxy(
+                super::request_proxy(
+                    &format!("http://{}", proxy.local_addr().unwrap()),
+                    reqwest::NoProxy::from_string("127.0.0.1"),
+                )
+                .unwrap(),
+            )
+            .build()
+            .unwrap();
+        for (url, listener) in [
+            ("https://feed.invalid/manifest", &proxy),
+            (asset_url.as_str(), &asset),
+        ] {
+            let request = client.get(url);
+            let task = tokio::spawn(async move { request.send().await });
+            let _connection = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            task.abort();
+        }
+    }
 
     #[test]
     fn only_feed_exclusions_suppress_stable_discovery() {
