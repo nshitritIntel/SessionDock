@@ -245,6 +245,10 @@ pub fn search_sessions(
     db: State<'_, Database>,
     query: String,
 ) -> Result<Vec<SearchResult>, AppError> {
+    search_database(&db, query)
+}
+
+fn search_database(db: &Database, query: String) -> Result<Vec<SearchResult>, AppError> {
     let conn = db.conn();
 
     if query.trim().is_empty() {
@@ -264,7 +268,7 @@ pub fn search_sessions(
     )?;
 
     let results = stmt.query_map(rusqlite::params![search_term], |row| {
-        Ok((row_to_session(row)?, row.get::<_, f64>(41)?))
+        Ok((row_to_session(row)?, row.get::<_, f64>("rank")?))
     })?;
 
     let mut search_results = Vec::new();
@@ -538,6 +542,20 @@ fn get_folder_path(conn: &rusqlite::Connection, folder_id: &str) -> Result<Strin
 mod tests {
     use super::{get_jump_host_ids, replace_jump_host_chain, validate_jump_host_chain};
     use crate::db::Database;
+
+    #[test]
+    fn ranks_sessions_after_inventory_migration() {
+        let path =
+            std::env::temp_dir().join(format!("sessiondock-search-{}.db", uuid::Uuid::new_v4()));
+        let db = Database::new(&path).unwrap();
+        db.conn().execute("INSERT INTO sessions (id,name,host,port,protocol) VALUES ('saved','edge-router','192.0.2.1',22,'ssh')", []).unwrap();
+        let results = super::search_database(&db, "edge".into()).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].session.id, "saved");
+        assert!(results[0].rank > 0.0);
+        drop(db);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn validates_and_preserves_ordered_jump_host_chains() {

@@ -71,8 +71,11 @@ jobs:
             $installerName = $expectedAssets[0]
             $signature = [IO.File]::ReadAllText((Join-Path $tempDirectory $expectedAssets[1])).Trim()
             if ([string]$manifest.version -cne $packageVersion) { throw 'Updater manifest version mismatch.' }
-            if (-not ([string]$platform.url).EndsWith("/$installerName")) { throw 'Updater manifest installer URL mismatch.' }
+            $expectedUrl = "https://github.com/$env:RELEASE_REPOSITORY/releases/download/$env:RELEASE_TAG/$installerName"
+            if ([string]$platform.url -cne $expectedUrl) { throw 'Updater manifest installer URL mismatch.' }
             if ([string]$platform.signature.Trim() -cne $signature) { throw 'Updater manifest signature mismatch.' }
+            cargo run --locked --manifest-path src-tauri/Cargo.toml --example verify_updater_signature -- (Join-Path $tempDirectory $installerName) (Join-Path $tempDirectory $expectedAssets[1]) $packageVersion
+            if ($LASTEXITCODE -ne 0) { throw 'Stable installer signature or signed version verification failed.' }
           }
           finally {
             Remove-Item $tempDirectory -Recurse -Force -ErrorAction SilentlyContinue

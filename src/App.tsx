@@ -179,6 +179,7 @@ function App() {
       protocol: config.protocol,
       username: config.username || undefined,
       password: config.password || undefined,
+      quickConnectPasswordAuth: config.protocol === "ssh",
       credentialProfileId: config.credential_profile_id,
       keepaliveInterval: useSettingsStore.getState().sshKeepalive,
       serialBaudRate: config.protocol === "serial" ? config.serial_baud_rate : undefined,

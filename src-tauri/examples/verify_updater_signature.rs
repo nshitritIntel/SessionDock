@@ -52,11 +52,21 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Err(invalid("Unexpected signature verifier arguments.").into());
     }
 
-    let encoded_public_key = env::var("SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY")
-        .map_err(|_| invalid("The Dev updater public key is required."))?;
+    let encoded_public_key = if cfg!(feature = "dev-updater") {
+        env::var("SESSIONDOCK_DEV_UPDATER_PUBLIC_KEY")
+            .map_err(|_| invalid("The Dev updater public key is required."))?
+    } else if cfg!(feature = "dev-edition") {
+        return Err(invalid("This Dev build has no updater trust key.").into());
+    } else {
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))?;
+        config["plugins"]["updater"]["pubkey"]
+            .as_str()
+            .ok_or_else(|| invalid("The bundled Stable updater public key is required."))?
+            .to_owned()
+    };
     let public_key_document = decode_envelope(
         &encoded_public_key,
-        "The Dev updater public key encoding is invalid.",
+        "The updater public key encoding is invalid.",
     )?;
     let public_key = PublicKey::decode(&public_key_document)?;
 
