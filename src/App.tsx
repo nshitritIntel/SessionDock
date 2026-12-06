@@ -11,7 +11,7 @@ import { useAppStore } from "./stores/appStore";
 import { useSessionStore } from "./stores/sessionStore";
 import { useToastStore } from "./stores/toastStore";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import { createFolder, createSession, getCredentialProfiles, getFolders, getSessionGroups, getSessions, updateSession } from "./api/commands";
+import { createDeviceNote, createFolder, createSession, getCredentialProfiles, getFolders, getSessionGroups, getSessions, updateDeviceNote, updateSession } from "./api/commands";
 import { importFolderHierarchy, parseCsvImportData, parseJsonImport } from "./utils/importExport";
 import type { CreateSessionRequest, CreateFolderRequest, Session } from "./types";
 import { safePersistedBmcUrl } from "./utils/bmcUrl";
@@ -227,9 +227,10 @@ function App() {
           const data = parseJsonImport(text);
           if (data) {
             const folderIds = await importFolderHierarchy(data.folders, createFolder);
+            const sessionIds = new Map<string, string>();
             let count = 0;
             for (const s of data.sessions) {
-              await createSession({
+              const created = await createSession({
                 name: s.name || "Imported",
                 host: s.host || "",
                 port: s.port || 22,
@@ -263,7 +264,16 @@ function App() {
                 bmc_cookie_persistence: s.bmc_cookie_persistence,
                 serial_baud_rate: s.serial_baud_rate,
               });
+              if (s.source_ref) sessionIds.set(s.source_ref, created.id);
               count++;
+            }
+            for (const note of data.device_notes ?? []) {
+              const sessionId = sessionIds.get(note.session_ref);
+              if (!sessionId) continue;
+              const created = await createDeviceNote({ sessionId, content: note.content, priority: note.priority, dueDate: note.due_date });
+              if (note.completed || note.pinned) {
+                await updateDeviceNote({ id: created.id, completed: note.completed, pinned: note.pinned });
+              }
             }
             const [savedSessions, savedFolders] = await Promise.all([getSessions(), getFolders()]);
             setSessions(savedSessions);

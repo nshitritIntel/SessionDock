@@ -55,12 +55,70 @@
     "tunnels": "Tunnels",
     "diagnostics": "Diagnostics",
     "networkHealth": "Network Health",
+    "notes": "Device Notes",
     "folders": "Folders",
     "tags": "Tags",
     "credentials": "Credentials",
     "settings": "Settings",
     "newSession": "New Session",
     "newFolder": "New Folder"
+  },
+  "notes": {
+    "title": "Device Notes",
+    "summary": "{{count}} notes",
+    "search": "Search note text",
+    "filterSession": "Filter by device",
+    "allDevices": "All devices",
+    "device": "Device",
+    "selectDevice": "Select a device",
+    "content": "Note text",
+    "contentPlaceholder": "Record maintenance work, a follow-up, or an operational detail",
+    "priority": "Priority",
+    "dueDate": "Due date",
+    "add": "Add note",
+    "saving": "Saving...",
+    "loading": "Loading notes...",
+    "empty": "No notes match this view.",
+    "created": "Device note added",
+    "loadFailed": "Failed to load device notes",
+    "createFailed": "Failed to add device note",
+    "updateFailed": "Failed to update device note",
+    "deleteFailed": "Failed to delete device note",
+    "deleteConfirm": "Delete this device note?",
+    "delete": "Delete note",
+    "markComplete": "Mark complete",
+    "markOpen": "Mark open",
+    "pin": "Pin note",
+    "unpin": "Unpin note",
+    "unknownDevice": "Unknown device",
+    "due": "Due {{date}}",
+    "priorities": {
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High",
+      "critical": "Critical"
+    }
+  },
+  "releaseNotes": {
+    "title": "What's New",
+    "unread": "Unread release notes",
+    "close": "Close release notes",
+    "none": "No bundled release notes are available for this version.",
+    "sections": {
+      "new": "New",
+      "fixed": "Fixed"
+    },
+    "entries": {
+      "dev213": {
+        "paste": "Terminal paste shortcuts now produce exactly one paste operation.",
+        "sshResolution": "SSH connections retry every resolved address through the complete handshake while preserving hostname identity.",
+        "quickConnect": "Quick Connect can use a saved default username and credential profile without exposing vault secrets.",
+        "deviceNotes": "Device notes support search, pinning, completion, priority, due dates, and encrypted backup restore."
+      },
+      "stable212": {
+        "workspace": "Remote infrastructure sessions, transfers, tunnels, diagnostics, and monitoring share one workspace."
+      }
+    }
   },
   "groups": {
     "title": "Groups",

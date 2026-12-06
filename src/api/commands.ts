@@ -36,6 +36,55 @@ export async function searchSessions(query: string): Promise<SearchResult[]> {
   return nativeInvoke("search_sessions", { query });
 }
 
+// --- Device notes ---
+
+export type DeviceNotePriority = "low" | "normal" | "high" | "critical";
+
+export interface DeviceNote {
+  id: string;
+  sessionId: string;
+  content: string;
+  completed: boolean;
+  pinned: boolean;
+  priority: DeviceNotePriority;
+  dueDate?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function createDeviceNote(request: {
+  sessionId: string;
+  content: string;
+  priority?: DeviceNotePriority;
+  dueDate?: string;
+}): Promise<DeviceNote> {
+  return nativeInvoke("create_device_note", { request });
+}
+
+export async function getDeviceNotes(sessionId?: string): Promise<DeviceNote[]> {
+  return nativeInvoke("get_device_notes", { sessionId });
+}
+
+export async function updateDeviceNote(request: {
+  id: string;
+  content?: string;
+  completed?: boolean;
+  pinned?: boolean;
+  priority?: DeviceNotePriority;
+  dueDate?: string;
+  clearDueDate?: boolean;
+}): Promise<DeviceNote> {
+  return nativeInvoke("update_device_note", { request });
+}
+
+export async function deleteDeviceNote(id: string): Promise<void> {
+  return nativeInvoke("delete_device_note", { id });
+}
+
+export async function searchDeviceNotes(query: string, sessionId?: string): Promise<DeviceNote[]> {
+  return nativeInvoke("search_device_notes", { query, sessionId });
+}
+
 // --- Folders ---
 
 export async function createFolder(request: CreateFolderRequest): Promise<Folder> {

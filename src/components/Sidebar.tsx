@@ -4,13 +4,14 @@ import { listTerminalPaneIds, useAppStore, ViewMode } from "../stores/appStore";
 import { useSessionStore } from "../stores/sessionStore";
 import { FolderTree } from "./tree/FolderTree";
 import { getActiveFolderDrag, setActiveFolderDrag } from "../utils/folderTree";
-import { createSessionGroup, deleteFolder, deleteSession, updateFolder, updateSession } from "../api/commands";
+import { createSessionGroup, deleteFolder, deleteSession, getDeviceNotes, updateFolder, updateSession } from "../api/commands";
 import { useToastStore } from "../stores/toastStore";
 import { useTransferStore } from "../stores/transferStore";
 import { useTunnelStore } from "../stores/tunnelStore";
 import { useDiagnosticStore } from "../stores/diagnosticStore";
 import { createCsvExport, createSafeExport, saveTextFile } from "../utils/importExport";
 import { appDisplayName, isDevEdition } from "../config/edition";
+import { ReleaseNotesBell } from "./ReleaseNotesBell";
 import {
   Home,
   List,
@@ -28,6 +29,7 @@ import {
   Network,
   Stethoscope,
   HeartPulse,
+  StickyNote,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -103,8 +105,10 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     const rootName = folders.find((folder) => folder.id === folderId)?.name || "folder";
     const filename = rootName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "folder";
     if (format === "json") {
+      const includedSessionIds = new Set(includedSessions.map((session) => session.id));
+      const notes = (await getDeviceNotes()).filter((note) => includedSessionIds.has(note.sessionId));
       await saveTextFile(
-        JSON.stringify(createSafeExport(includedSessions, includedFolders, new Map()), null, 2),
+        JSON.stringify(createSafeExport(includedSessions, includedFolders, new Map(), notes), null, 2),
         `${filename}.json`,
         "JSON",
         ["json"],
@@ -125,6 +129,7 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
     { view: "tunnels", icon: Network, label: t("sidebar.tunnels") },
     { view: "diagnostics", icon: Stethoscope, label: t("sidebar.diagnostics") },
     { view: "networkHealth", icon: HeartPulse, label: t("sidebar.networkHealth") },
+    { view: "notes", icon: StickyNote, label: t("sidebar.notes") },
   ];
   const activeConnectionCount = tabs.reduce((count, tab) => count + listTerminalPaneIds(tab.paneLayout ?? { type: "pane", id: tab.id }).length, 0);
 
@@ -144,6 +149,7 @@ export function Sidebar({ width, onResize, onNewSession, onEditSession, onNewFol
             DEV
           </span>
         )}
+        <ReleaseNotesBell />
       </div>
 
       {/* Search trigger */}

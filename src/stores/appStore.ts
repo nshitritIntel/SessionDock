@@ -3,7 +3,7 @@ import { persist } from "zustand/middleware";
 import { storageKey } from "../config/edition";
 import type { BmcSessionConfig, Protocol } from "../types";
 
-export type ViewMode = "home" | "terminal" | "allSessions" | "favorites" | "recent" | "folder" | "group" | "activeConnections" | "transfers" | "tunnels" | "diagnostics" | "networkHealth" | "settings" | "credentials" | "tags";
+export type ViewMode = "home" | "terminal" | "allSessions" | "favorites" | "recent" | "folder" | "group" | "activeConnections" | "transfers" | "tunnels" | "diagnostics" | "networkHealth" | "notes" | "settings" | "credentials" | "tags";
 
 export type ConnectionStatus =
   | "idle"

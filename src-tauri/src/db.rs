@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::error::AppError;
 
-const LATEST_SCHEMA_VERSION: i32 = 14;
+const LATEST_SCHEMA_VERSION: i32 = 15;
 
 pub struct Database {
     conn: Mutex<Connection>,
@@ -178,6 +178,14 @@ impl Database {
             )?;
         }
 
+        if current_version < 15 {
+            conn.execute_batch(include_str!("migrations/015_device_notes.sql"))?;
+            conn.execute(
+                "INSERT INTO schema_version (version) VALUES (?1)",
+                params![15],
+            )?;
+        }
+
         log::info!(
             "Database migrations complete. Version: {}",
             std::cmp::max(current_version, LATEST_SCHEMA_VERSION)
@@ -304,6 +312,95 @@ mod tests {
     use rusqlite::Connection;
 
     #[test]
+    fn migrates_v14_device_notes_with_fts_and_cascade_idempotently() {
+        let path = std::env::temp_dir().join(format!(
+            "sessiondock-device-notes-migration-{}.db",
+            uuid::Uuid::new_v4()
+        ));
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("migrations/001_initial.sql"))
+            .unwrap();
+        conn.execute_batch(
+            "CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')));
+             INSERT INTO schema_version(version) VALUES (14);
+             INSERT INTO sessions (id, name, host, port, protocol, authentication_method, created_at, updated_at)
+             VALUES ('session-1', 'Existing switch', '192.0.2.10', 22, 'ssh', 'password', datetime('now'), datetime('now'));",
+        )
+        .unwrap();
+        drop(conn);
+
+        {
+            let db = Database::new(&path).unwrap();
+            let conn = db.conn();
+            assert_eq!(
+                conn.query_row(
+                    "SELECT name FROM sessions WHERE id = 'session-1'",
+                    [],
+                    |row| row.get::<_, String>(0)
+                )
+                .unwrap(),
+                "Existing switch"
+            );
+            conn.execute(
+                "INSERT INTO device_notes (id, session_id, content, created_at, updated_at)
+                 VALUES ('note-1', 'session-1', 'Replace failed power supply', datetime('now'), datetime('now'))",
+                [],
+            )
+            .unwrap();
+            assert_eq!(
+                conn.query_row(
+                    "SELECT COUNT(*) FROM device_notes_fts WHERE device_notes_fts MATCH 'power'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+                1
+            );
+            conn.execute(
+                "UPDATE device_notes SET content = 'Verify redundant fan' WHERE id = 'note-1'",
+                [],
+            )
+            .unwrap();
+            assert_eq!(
+                conn.query_row(
+                    "SELECT COUNT(*) FROM device_notes_fts WHERE device_notes_fts MATCH 'power'",
+                    [],
+                    |row| row.get::<_, i64>(0)
+                )
+                .unwrap(),
+                0
+            );
+            conn.execute("DELETE FROM sessions WHERE id = 'session-1'", [])
+                .unwrap();
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM device_notes", [], |row| row
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM device_notes_fts", [], |row| row
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+        }
+
+        let reopened = Database::new(&path).unwrap();
+        assert_eq!(
+            reopened
+                .conn()
+                .query_row("SELECT MAX(version) FROM schema_version", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            15
+        );
+        drop(reopened);
+        let _ = std::fs::remove_file(migration_backup_path(&path, 14, LATEST_SCHEMA_VERSION));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn migrates_v2_database_without_changing_existing_session() {
         let path = std::env::temp_dir().join(format!(
             "sessiondock-bmc-migration-{}.db",
@@ -356,7 +453,7 @@ mod tests {
             conn.query_row("SELECT MAX(version) FROM schema_version", [], |row| row
                 .get::<_, i64>(0))
                 .unwrap(),
-            14
+            i64::from(LATEST_SCHEMA_VERSION)
         );
         assert_eq!(
             conn.query_row(
@@ -518,7 +615,7 @@ mod tests {
             conn.query_row("SELECT MAX(version) FROM schema_version", [], |row| row
                 .get::<_, i64>(0))
                 .unwrap(),
-            14
+            i64::from(LATEST_SCHEMA_VERSION)
         );
         assert_eq!(
             conn.query_row(

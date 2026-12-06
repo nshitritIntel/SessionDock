@@ -16,6 +16,7 @@ import { TransfersView } from "./views/TransfersView";
 import { TunnelsView } from "./views/TunnelsView";
 import { DiagnosticsView } from "./views/DiagnosticsView";
 import { NetworkHealthView } from "./views/NetworkHealthView";
+import { NotesView } from "./views/NotesView";
 import { ViewErrorBoundary } from "./ViewErrorBoundary";
 import type { Session } from "../types";
 
@@ -121,6 +122,8 @@ export function MainContent({ onNewSession, onNewFolder, onQuickConnect, onImpor
               <DiagnosticsView onQuickConnect={onQuickConnect} />
             ) : currentView === "networkHealth" ? (
               <NetworkHealthView />
+            ) : currentView === "notes" ? (
+              <NotesView />
             ) : currentView === "allSessions" ? (
               <SessionList sessions={sessions} title="All Sessions" onConnect={handleConnect} onScpConnect={onScpSession} />
             ) : currentView === "favorites" ? (

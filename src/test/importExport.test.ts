@@ -194,6 +194,31 @@ describe("JSON Export", () => {
     const exported = createSafeExport([sessionWithCred], [], tags);
     expect(JSON.stringify(exported)).not.toContain("cred-123");
   });
+
+  it("exports device notes through non-secret session references", () => {
+    const exported = createSafeExport([mockSession], [], new Map(), [{
+      id: "note-1",
+      sessionId: mockSession.id,
+      content: "Replace the failed fan",
+      completed: false,
+      pinned: true,
+      priority: "high",
+      dueDate: "2026-07-12",
+      createdAt: "2026-07-01T00:00:00Z",
+      updatedAt: "2026-07-01T00:00:00Z",
+    }]);
+
+    expect(exported.sessions[0].source_ref).toBe(mockSession.id);
+    expect(exported.device_notes).toEqual([{
+      session_ref: mockSession.id,
+      content: "Replace the failed fan",
+      completed: false,
+      pinned: true,
+      priority: "high",
+      due_date: "2026-07-12",
+    }]);
+    expect(JSON.stringify(exported)).not.toContain("credential_profile_id");
+  });
 });
 
 describe("JSON Import", () => {
@@ -210,6 +235,7 @@ describe("JSON Import", () => {
     const result = parseJsonImport(JSON.stringify(data));
     expect(result).not.toBeNull();
     expect(result?.application).toBe("SessionDock");
+    expect(result?.device_notes).toBeUndefined();
   });
 
   it("rejects invalid JSON", () => {

@@ -9,11 +9,14 @@ import { useToastStore } from "../../stores/toastStore";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   clearRecentSessions,
+  createDeviceNote,
   createFolder,
   createSession,
+  getDeviceNotes,
   getFolders,
   getSessions,
   resetApplicationData,
+  updateDeviceNote,
 } from "../../api/commands";
 import {
   createCsvExport,
@@ -549,7 +552,7 @@ function DataSettings() {
   const addToast = useToastStore((state) => state.addToast);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const safeExport = () => createSafeExport(sessions, folders, new Map());
+  const safeExport = async () => createSafeExport(sessions, folders, new Map(), await getDeviceNotes());
   const dateStamp = new Date().toISOString().slice(0, 10);
 
   const runAction = async (name: string, action: () => Promise<void>) => {
@@ -577,15 +580,32 @@ function DataSettings() {
 
   const importData = async (data: SafeExportData) => {
     const folderIds = await importFolderHierarchy(data.folders, createFolder);
+    const sessionIds = new Map<string, string>();
     let imported = 0;
     for (const session of data.sessions) {
-      await createSession(toCreateSessionRequest(session, folderIds));
+      const created = await createSession(toCreateSessionRequest(session, folderIds));
+      if (session.source_ref) sessionIds.set(session.source_ref, created.id);
       imported++;
+    }
+    let importedNotes = 0;
+    for (const note of data.device_notes ?? []) {
+      const sessionId = sessionIds.get(note.session_ref);
+      if (!sessionId) continue;
+      const created = await createDeviceNote({
+        sessionId,
+        content: note.content,
+        priority: note.priority,
+        dueDate: note.due_date,
+      });
+      if (note.completed || note.pinned) {
+        await updateDeviceNote({ id: created.id, completed: note.completed, pinned: note.pinned });
+      }
+      importedNotes++;
     }
     await refreshData();
     addToast(
       "success",
-      `Imported ${imported} sessions and ${folderIds.size} folders`,
+      `Imported ${imported} sessions, ${folderIds.size} folders, and ${importedNotes} notes`,
     );
   };
 
@@ -648,7 +668,7 @@ function DataSettings() {
             "Export all sessions (JSON)",
             async () => {
               const path = await saveTextFile(
-                JSON.stringify(safeExport(), null, 2),
+                JSON.stringify(await safeExport(), null, 2),
                 `sessiondock-${dateStamp}.json`,
                 "JSON",
                 ["json"],
@@ -679,7 +699,7 @@ function DataSettings() {
               if (password !== confirmation)
                 throw new Error("The passwords do not match");
               const encrypted = await encryptBackup(
-                JSON.stringify(safeExport()),
+                JSON.stringify(await safeExport()),
                 password,
               );
               const path = await saveTextFile(

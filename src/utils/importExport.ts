@@ -1,4 +1,5 @@
 import type { Session, Folder } from "../types";
+import type { DeviceNote, DeviceNotePriority } from "../api/commands";
 import { nativeInvoke } from "../api/native";
 import { safePersistedBmcUrl } from "./bmcUrl";
 
@@ -10,9 +11,11 @@ export interface SafeExportData {
   sessions: SafeExportSession[];
   folders: Folder[];
   tags: string[];
+  device_notes?: SafeExportDeviceNote[];
 }
 
 export interface SafeExportSession {
+  source_ref?: string;
   name: string;
   host: string;
   port: number;
@@ -48,6 +51,15 @@ export interface SafeExportSession {
   reconnect_mode?: Session["reconnect_mode"];
 }
 
+export interface SafeExportDeviceNote {
+  session_ref: string;
+  content: string;
+  completed: boolean;
+  pinned: boolean;
+  priority: DeviceNotePriority;
+  due_date?: string;
+}
+
 export type ImportFolder = Pick<Folder, "id" | "name" | "parent_id" | "sort_order">;
 
 export interface CsvImportData {
@@ -62,6 +74,7 @@ export function createSafeExport(
   sessions: Session[],
   folders: Folder[],
   sessionTags: Map<string, string[]>,
+  deviceNotes: DeviceNote[] = [],
 ): SafeExportData {
   const allTags = new Set<string>();
   sessionTags.forEach((tags) => tags.forEach((t) => allTags.add(t)));
@@ -72,6 +85,7 @@ export function createSafeExport(
     application: "SessionDock",
     contains_credentials: false,
     sessions: sessions.map((s) => ({
+      source_ref: s.id,
       name: s.name,
       host: s.host,
       port: s.port,
@@ -108,6 +122,16 @@ export function createSafeExport(
     })),
     folders,
     tags: Array.from(allTags),
+    device_notes: deviceNotes
+      .filter((note) => sessions.some((session) => session.id === note.sessionId))
+      .map((note) => ({
+        session_ref: note.sessionId,
+        content: note.content,
+        completed: note.completed,
+        pinned: note.pinned,
+        priority: note.priority,
+        due_date: note.dueDate,
+      })),
   };
 }
 
