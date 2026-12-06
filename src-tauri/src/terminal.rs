@@ -126,29 +126,45 @@ impl NativeSshManager {
 
 pub(crate) fn open_ssh_session(host: &str, port: u16) -> Result<(Session, SocketAddr), AppError> {
     let target = format!("{}:{}", host, port);
-    let addresses = (host, port)
+    let mut addresses = (host, port)
         .to_socket_addrs()
-        .map_err(|e| AppError::Ssh(format!("Address resolution failed for {}: {}", target, e)))?;
+        .map_err(|error| AppError::Ssh(format!("Address resolution failed for {target}: {error}")))?
+        .collect::<Vec<_>>();
+    addresses.dedup();
+
+    try_resolved_ssh_addresses(&target, &addresses, |socket_addr| {
+        let tcp =
+            TcpStream::connect_timeout(&socket_addr, Duration::from_secs(10)).map_err(|error| {
+                AppError::Ssh(format!(
+                    "TCP connection to {target} at {socket_addr} failed: {error}"
+                ))
+            })?;
+        let session = open_ssh_session_on_stream(tcp, &target)?;
+        Ok((session, socket_addr))
+    })
+}
+
+fn try_resolved_ssh_addresses<T>(
+    target: &str,
+    addresses: &[SocketAddr],
+    mut connect: impl FnMut(SocketAddr) -> Result<T, AppError>,
+) -> Result<T, AppError> {
     let mut last_error = None;
-
     for socket_addr in addresses {
-        match TcpStream::connect_timeout(&socket_addr, Duration::from_secs(10)) {
-            Ok(tcp) => {
-                tcp.set_nonblocking(false).map_err(|e| {
-                    AppError::Ssh(format!("Socket setup failed for {}: {}", target, e))
-                })?;
-
-                let session = open_ssh_session_on_stream(tcp, &target)?;
-                return Ok((session, socket_addr));
-            }
+        match connect(*socket_addr) {
+            Ok(connection) => return Ok(connection),
             Err(error) => last_error = Some(error),
         }
     }
 
-    Err(AppError::Ssh(match last_error {
-        Some(error) => format!("TCP connection to {} failed: {}", target, error),
-        None => format!("Address resolution returned no addresses for {}", target),
-    }))
+    Err(match last_error {
+        Some(error) => AppError::Ssh(format!(
+            "SSH connection to {target} failed for all resolved addresses: {error}"
+        )),
+        None => AppError::Ssh(format!(
+            "Address resolution returned no addresses for {target}"
+        )),
+    })
 }
 
 fn open_ssh_session_on_stream(tcp: TcpStream, target: &str) -> Result<Session, AppError> {
@@ -962,10 +978,52 @@ mod tests {
     use super::{
         ecdsa_public_key_path, is_nonfatal_io_error, keepalive_deadline, keepalive_retry_deadline,
         keepalive_retry_delay, record_keepalive_failure, remote_close_reason,
-        validate_private_key_path,
+        try_resolved_ssh_addresses, validate_private_key_path,
     };
+    use crate::error::AppError;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::path::PathBuf;
     use std::time::Duration;
+
+    #[test]
+    fn tries_each_resolved_address_until_ssh_setup_succeeds() {
+        let first = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10)), 22);
+        let second = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 11)), 22);
+        let mut attempted = Vec::new();
+
+        let connected =
+            try_resolved_ssh_addresses("switch.example.test:22", &[first, second], |address| {
+                attempted.push(address);
+                if address == first {
+                    Err(AppError::Ssh("fixture handshake failed".into()))
+                } else {
+                    Ok(address)
+                }
+            })
+            .unwrap();
+
+        assert_eq!(attempted, vec![first, second]);
+        assert_eq!(connected, second);
+    }
+
+    #[test]
+    fn reports_empty_and_exhausted_dns_results_without_changing_host_identity() {
+        let target = "switch.example.test:22";
+        let empty = try_resolved_ssh_addresses::<()>(target, &[], |_| unreachable!())
+            .unwrap_err()
+            .to_string();
+        assert!(empty.contains(target));
+        assert!(empty.contains("no addresses"));
+
+        let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 22);
+        let exhausted = try_resolved_ssh_addresses::<()>(target, &[address], |_| {
+            Err(AppError::Ssh("fixture connection failed".into()))
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(exhausted.contains(target));
+        assert!(exhausted.contains("fixture connection failed"));
+    }
 
     #[test]
     fn keepalive_zero_disables_scheduling() {
