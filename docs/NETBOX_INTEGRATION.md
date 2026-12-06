@@ -7,7 +7,7 @@ SessionDock's NetBox integration is a read-only inventory browser. It discovers 
 1. In NetBox, create a dedicated user or service identity for SessionDock.
 2. Grant only the object permissions needed to view the devices and related metadata that the identity should expose. Do not grant add, change, or delete permissions.
 3. Create an API token for that identity.
-4. In SessionDock Dev, open **Inventory**, select **Add source**, and enter a name, the HTTPS NetBox base URL, and the token.
+4. In SessionDock, open **Inventory**, select **Add source**, and enter a name, the HTTPS NetBox base URL, and the token. Stable and Dev sources are configured separately.
 5. Use **Test** to verify connectivity and token visibility before browsing devices.
 
 Use the base URL at which NetBox is hosted, including any deployment subpath. SessionDock rejects HTTP URLs, embedded credentials, query strings, and fragments. Redirects are not followed, so configure the final canonical HTTPS URL. The server certificate must validate normally; SessionDock provides no TLS bypass.

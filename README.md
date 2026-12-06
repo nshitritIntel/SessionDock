@@ -6,7 +6,7 @@ A modern desktop application for managing SSH, Telnet, Serial, BMC, and VNC remo
 
 Built for network engineers, data-center technicians, system administrators, and IT professionals who manage hundreds or thousands of network devices.
 
-![Version](https://img.shields.io/badge/version-2.1.2-blue)
+![Version](https://img.shields.io/badge/version-2.1.3-blue)
 ![Platform](https://img.shields.io/badge/release-Windows%20x64-lightgrey)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
@@ -14,9 +14,21 @@ Built for network engineers, data-center technicians, system administrators, and
 
 Development work and installers are isolated on `develop`. Open the persistent [SessionDock Dev Build workflow](https://github.com/nshitritIntel/SessionDock/actions/workflows/dev-build.yml), select the latest successful run, and download the Windows x64 artifact from **Artifacts**. Verify the included SHA-256 file before installation. Artifacts expire after 30 days; individual artifact URLs are not permanent.
 
-The current public Actions channel is not confidential. Private owner-only distribution and Dev automatic updates remain disabled pending the setup documented in [Private Development Distribution](docs/PRIVATE_DEV_DISTRIBUTION.md).
+Public Actions artifacts are not confidential. Private signed Dev updates use a separate feed and signing key; see [Private Development Distribution](docs/PRIVATE_DEV_DISTRIBUTION.md). Stable never installs Dev artifacts.
 
 ## Current release highlights
+
+### What's new in 2.1.3
+
+- **NetBox Inventory:** configure a read-only HTTPS source, verify connectivity, search devices, connect over SSH, or import a saved profile. Both legacy and v2 tokens are supported and stored in the OS credential vault. See [NetBox setup and troubleshooting](docs/NETBOX_INTEGRATION.md).
+- **Device Notes:** search, pin, complete, prioritize, and set due dates on notes for saved or Inventory devices. Inventory shows labeled priorities for open notes, including red for High.
+- **Workspace tools:** choose Inventory targets in Diagnostics, Transfers, Tunnels, and Network Health without importing them. Recent remembers opened devices across restarts; Unfiled contains only saved profiles without a folder.
+- **Quick Connect and terminals:** set a default username and credential profile, paste once per shortcut, and retry resolved SSH addresses through the handshake while preserving host identity checks.
+- **What's New:** the release bell shows bundled English or Hebrew notes offline and remembers which version you read.
+
+Existing Stable installations use **Check for updates** once the signed Windows release is published. Dev data and credentials remain separate; configure your NetBox source in Stable. The first launch backs up an existing older database before migrating to schema 17. Do not use an older binary with the migrated database; see [rollback and recovery](ROLLBACK.md).
+
+### Existing capabilities
 
 - Persistent Arista EOS and Cisco IOS/IOS-XE interface monitoring provides retained samples, reversible incident acknowledgement, baselines, comparisons, maintenance windows, and native alerts.
 - Integrated noVNC sessions include encrypted RealVNC RA2 and RA2_256 support through a pinned MPL-2.0 fork, with explicit server-key approval and an external RealVNC Viewer fallback.

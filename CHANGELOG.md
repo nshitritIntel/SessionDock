@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.3]
+
 ### Added
 
 - Add an independently installable SessionDock Dev edition with isolated application identity, data, WebView persistence, credentials, logs, window labeling, and manual Actions artifacts
@@ -37,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Complete an authenticated, version-bound Windows Dev update while preserving the separately installed Stable product
 
 ### Fixed
+
+- Prevent duplicate terminal paste and retry resolved SSH addresses through the handshake without changing the trusted hostname.
+- Restore configured Inventory targets on Stable startup and scope the Stable Windows updater's discovered proxy to update requests.
 
 - Restore the original Dev icons in the application bundle and sidebar without changing Stable branding
 - Keep the Windows Dev updater's proxy scoped to update requests and distinguish recognized NetBox denial reasons from unclassified gateway or API responses

@@ -289,6 +289,10 @@ export async function stopVncProxy(id: string): Promise<void> {
   return nativeInvoke("stop_vnc_proxy", { id });
 }
 
+export async function getStableUpdateProxy(): Promise<string | null> {
+  return nativeInvoke("stable_update_proxy");
+}
+
 export async function stopMonitorWorkerForUpdate(): Promise<void> {
   return nativeInvoke("stop_monitor_worker_for_update");
 }

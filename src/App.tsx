@@ -108,16 +108,14 @@ function App() {
           setFolders(savedFolders);
           setGroups(savedGroups);
           setCredentials(savedCredentials);
-          if (isDevEdition) {
-            void getInventorySources().then(async sources => {
-              for (const source of sources) {
-                if (cancelled) break;
-                if (!source.tokenConfigured) continue;
-                const page = await getInventoryDevices(source.id).catch(() => null);
-                if (!cancelled && page?.targets) useSessionStore.getState().mergeTargets(page.targets);
-              }
-            }).catch(() => undefined);
-          }
+          void getInventorySources().then(async sources => {
+            for (const source of sources) {
+              if (cancelled) break;
+              if (!source.tokenConfigured) continue;
+              const page = await getInventoryDevices(source.id).catch(() => null);
+              if (!cancelled && page?.targets) useSessionStore.getState().mergeTargets(page.targets);
+            }
+          }).catch(() => undefined);
         }
       } catch (error) {
         if (!cancelled) addToast("error", `Failed to load saved data: ${String(error)}`);

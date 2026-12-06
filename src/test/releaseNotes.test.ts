@@ -5,6 +5,16 @@ import en from "../locales/en.json";
 import he from "../locales/he.json";
 
 describe("bundled release notes", () => {
+  it("ships all Stable 2.1.3 highlights in both languages without matching later versions", () => {
+    const release = releaseNoteForVersion("2.1.3", "stable");
+    const keys = release?.sections.flatMap(section => section.itemKeys) ?? [];
+    expect(keys.map(key => key.split(".").pop()).sort()).toEqual(["center", "deviceNotes", "inventory", "paste", "quickConnect", "recent", "sshResolution", "targets"]);
+    for (const locale of [en, he]) {
+      for (const key of keys) expect(locale).toHaveProperty(key, expect.stringMatching(/\S/));
+    }
+    expect(releaseNoteForVersion("2.1.30", "stable")).toBeUndefined();
+    expect(releaseNoteForVersion("2.1.3", "dev")).toBeUndefined();
+  });
   it("announces NetBox Inventory in both Dev locales", () => {
     expect(releaseNoteForVersion("2.1.3-dev.28", "dev")?.sections.flatMap(section => section.itemKeys)).toContain("releaseNotes.entries.dev213.netbox");
     for (const locale of [en, he]) expect(locale.releaseNotes.entries.dev213).toHaveProperty("netbox", expect.stringContaining("NetBox"));

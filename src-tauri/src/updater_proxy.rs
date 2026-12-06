@@ -1,8 +1,11 @@
+#[cfg(any(target_os = "windows", test))]
 const STABLE_UPDATE_ENDPOINT: &str =
     "https://github.com/nshitritIntel/SessionDock/releases/latest/download/latest.json";
+#[cfg(any(target_os = "windows", test))]
 const DEV_UPDATE_ENDPOINT: &str =
     "https://api.github.com/repos/nshitritIntel/SessionDock-Dev-Releases/releases/latest";
 
+#[cfg(any(target_os = "windows", test))]
 fn update_endpoint() -> Option<&'static str> {
     if cfg!(feature = "dev-updater") {
         Some(DEV_UPDATE_ENDPOINT)
@@ -13,20 +16,36 @@ fn update_endpoint() -> Option<&'static str> {
     }
 }
 
-pub fn configure() {
-    if cfg!(feature = "dev-edition") {
-        return;
-    }
+#[tauri::command]
+pub async fn stable_update_proxy() -> Option<String> {
     #[cfg(target_os = "windows")]
-    if let Some(endpoint) = update_endpoint() {
-        if std::env::var_os("HTTPS_PROXY").is_none() && std::env::var_os("https_proxy").is_none() {
-            if let Some(proxy) = windows::resolve(endpoint) {
-                std::env::set_var("HTTPS_PROXY", &proxy);
-                std::env::set_var("HTTP_PROXY", &proxy);
-                log::info!("Using Windows system proxy for update checks");
-            }
-        }
+    if !cfg!(feature = "dev-edition")
+        && ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+            .iter()
+            .all(|name| std::env::var_os(name).is_none())
+    {
+        return tauri::async_runtime::spawn_blocking(|| {
+            let proxy = windows::resolve(update_endpoint()?)?;
+            proxy_origin(&proxy)
+        })
+        .await
+        .ok()
+        .flatten();
     }
+    None
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn proxy_origin(value: &str) -> Option<String> {
+    let url = tauri::Url::parse(value).ok()?;
+    (matches!(url.scheme(), "https" | "http")
+        && url.host().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none())
+    .then(|| url.origin().ascii_serialization())
 }
 
 #[cfg(all(target_os = "windows", feature = "dev-updater"))]
@@ -179,13 +198,20 @@ mod windows {
 mod tests {
     use super::{select_proxy, update_endpoint};
 
-    #[cfg(feature = "dev-edition")]
     #[test]
-    fn dev_startup_preserves_process_proxy_settings() {
-        let settings = || ["HTTP_PROXY", "HTTPS_PROXY"].map(std::env::var_os);
-        let before = settings();
-        super::configure();
-        assert_eq!(before, settings());
+    fn exposes_only_a_plain_proxy_origin() {
+        assert_eq!(
+            super::proxy_origin("http://proxy:8080").as_deref(),
+            Some("http://proxy:8080")
+        );
+        for rejected in [
+            "http://user:pass@proxy",
+            "https://proxy/path",
+            "https://proxy/?key=value",
+            "file:///tmp",
+        ] {
+            assert_eq!(super::proxy_origin(rejected), None);
+        }
     }
 
     #[cfg(feature = "dev-updater")]
