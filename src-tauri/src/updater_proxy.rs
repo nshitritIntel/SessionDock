@@ -20,9 +20,10 @@ fn update_endpoint() -> Option<&'static str> {
 pub async fn stable_update_proxy() -> Option<String> {
     #[cfg(target_os = "windows")]
     if !cfg!(feature = "dev-edition")
-        && ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"]
+        && ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]
             .iter()
             .all(|name| std::env::var_os(name).is_none())
+        && !feed_bypasses_proxy(&std::env::var("NO_PROXY").unwrap_or_default())
     {
         return tauri::async_runtime::spawn_blocking(|| {
             let proxy = windows::resolve(update_endpoint()?)?;
@@ -33,6 +34,25 @@ pub async fn stable_update_proxy() -> Option<String> {
         .flatten();
     }
     None
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn feed_bypasses_proxy(exclusions: &str) -> bool {
+    let endpoint = tauri::Url::parse(STABLE_UPDATE_ENDPOINT).expect("static Stable feed URL");
+    let host = endpoint.host_str().expect("Stable feed host");
+    exclusions.split(',').any(|entry| {
+        let entry = entry.trim().to_ascii_lowercase();
+        if entry == "*" {
+            return true;
+        }
+        let domain = entry.strip_suffix(":443").unwrap_or(&entry);
+        let domain = domain.trim_start_matches("*.").trim_start_matches('.');
+        !domain.is_empty()
+            && (host == domain
+                || host
+                    .strip_suffix(domain)
+                    .is_some_and(|prefix| prefix.ends_with('.')))
+    })
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -197,6 +217,28 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::{select_proxy, update_endpoint};
+
+    #[test]
+    fn only_feed_exclusions_suppress_stable_discovery() {
+        for excluded in ["*", "localhost, GITHUB.COM", ".github.com:443"] {
+            assert!(super::feed_bypasses_proxy(excluded));
+        }
+        for unrelated in ["", "localhost,127.0.0.1", "hub.com", "github.com:80"] {
+            assert!(!super::feed_bypasses_proxy(unrelated));
+        }
+    }
+
+    #[tokio::test]
+    async fn stable_lookup_preserves_process_proxy_settings() {
+        let settings =
+            || ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"].map(std::env::var_os);
+        let before = settings();
+        let proxy = super::stable_update_proxy().await;
+        assert_eq!(before, settings());
+        if cfg!(feature = "dev-edition") || before[..3].iter().any(Option::is_some) {
+            assert_eq!(proxy, None);
+        }
+    }
 
     #[test]
     fn exposes_only_a_plain_proxy_origin() {

@@ -22,7 +22,7 @@ Public Actions artifacts are not confidential. Private signed Dev updates use a 
 
 - **NetBox Inventory:** configure a read-only HTTPS source, verify connectivity, search devices, connect over SSH, or import a saved profile. Both legacy and v2 tokens are supported and stored in the OS credential vault. See [NetBox setup and troubleshooting](docs/NETBOX_INTEGRATION.md).
 - **Device Notes:** search, pin, complete, prioritize, and set due dates on notes for saved or Inventory devices. Inventory shows labeled priorities for open notes, including red for High.
-- **Workspace tools:** choose Inventory targets in Diagnostics, Transfers, Tunnels, and Network Health without importing them. Recent remembers opened devices across restarts; Unfiled contains only saved profiles without a folder.
+- **Workspace tools:** use Inventory targets in Diagnostics, Transfers, and Tunnels through an authenticated SSH connection without importing them. For unattended Network Health monitoring, import a saved SSH profile and configure non-interactive authentication. Recent remembers opened devices across restarts; Unfiled contains only saved profiles without a folder.
 - **Quick Connect and terminals:** set a default username and credential profile, paste once per shortcut, and retry resolved SSH addresses through the handshake while preserving host identity checks.
 - **What's New:** the release bell shows bundled English or Hebrew notes offline and remembers which version you read.
 
