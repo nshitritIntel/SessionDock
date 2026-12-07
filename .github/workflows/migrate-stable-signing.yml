@@ -1,0 +1,46 @@
+name: Migrate Stable signing secrets
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type MIGRATE STABLE SIGNING
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: migrate-stable-signing
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    if: github.repository == 'nshitritIntel/SessionDock' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.ref == 'refs/heads/master' && inputs.confirmation == 'MIGRATE STABLE SIGNING'
+    environment: production-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Copy only the Stable updater credentials into production-build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.STABLE_MIGRATION_TOKEN }}
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set +x
+          set -euo pipefail
+          test -n "$GH_TOKEN" && test -n "$SIGNING_KEY" && test -n "$SIGNING_PASSWORD" || exit 1
+          repo=nshitritIntel/SessionDock
+          endpoint="repos/$repo/environments/production-build/secrets?per_page=100"
+          existing=$(gh api --paginate "$endpoint" --jq '.secrets[].name')
+          if grep -Eq '^TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)?$' <<< "$existing"; then
+            echo 'Destination already contains signing credentials; refusing to overwrite.' >&2
+            exit 1
+          fi
+          printf '%s' "$SIGNING_KEY" | gh secret set TAURI_SIGNING_PRIVATE_KEY --env production-build --repo "$repo"
+          printf '%s' "$SIGNING_PASSWORD" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env production-build --repo "$repo"
+          unset SIGNING_KEY SIGNING_PASSWORD
+          saved=$(gh api --paginate "$endpoint" --jq '.secrets[].name')
+          grep -Fxq TAURI_SIGNING_PRIVATE_KEY <<< "$saved"
+          grep -Fxq TAURI_SIGNING_PRIVATE_KEY_PASSWORD <<< "$saved"
